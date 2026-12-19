@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} · Spinloop</title>
+  <style>{{css}}</style>
+</head>
+<body>
+  <nav class="container-fluid">
+    <ul><li><a href="/">← Spinloop</a></li></ul>
+    <ul><li><span class="chip">{{.StyleLabel}}</span></li></ul>
+  </nav>
+  <main class="container">
+    <header class="page-head">
+      <h1>{{.Title}}</h1>
+      <p class="muted">Hover or click a card to flip it.</p>
+    </header>
+    <div class="flip-grid" id="grid"></div>
+  </main>
+  <script>
+    const data = {{.Payload}};
+    const grid = document.getElementById("grid");
+    data.cards.forEach(card => {
+      const el = document.createElement("div");
+      el.className = "flip-card";
+      el.innerHTML = `
+        <div class="flip-inner">
+          <div class="face"><h2>${escapeHtml(card.heading)}</h2></div>
+          <div class="face back"><ul>${card.points.map(p => `<li>${escapeHtml(p)}</li>`).join("")}</ul></div>
+        </div>`;
+      el.onclick = () => el.classList.toggle("flipped");
+      grid.appendChild(el);
+    });
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+  </script>
+</body>
+</html>

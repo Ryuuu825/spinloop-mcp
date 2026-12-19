@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} · Spinloop</title>
+  <style>{{css}}</style>
+</head>
+<body>
+  <nav class="container-fluid">
+    <ul><li><a href="/">← Spinloop</a></li></ul>
+    <ul><li><span class="chip">{{.StyleLabel}}</span></li></ul>
+  </nav>
+  <main class="container">
+    <header class="page-head">
+      <h1>{{.Title}}</h1>
+      <p class="muted">Toggle After to light up the fields that changed.</p>
+    </header>
+    <div class="switcher">
+      <button id="beforeBtn" class="on">Before</button>
+      <button id="afterBtn">After</button>
+    </div>
+    <div class="compare">
+      <article><h2>Before</h2><div id="before"></div></article>
+      <article><h2>After</h2><div id="after"></div></article>
+    </div>
+  </main>
+  <script>
+    const data = {{.Payload}};
+    const beforeEl = document.getElementById("before");
+    const afterEl = document.getElementById("after");
+
+    function rows(fields, glow) {
+      return fields.map(f => `
+        <div class="field">
+          <span class="key">${escapeHtml(f.key)}</span>
+          <span class="${glow && f.changed ? "changed" : ""}">${escapeHtml(f.value)}</span>
+        </div>`).join("");
+    }
+
+    function show(after) {
+      document.getElementById("beforeBtn").classList.toggle("on", !after);
+      document.getElementById("afterBtn").classList.toggle("on", after);
+      beforeEl.innerHTML = rows(data.before, false);
+      afterEl.innerHTML = rows(data.after, after);
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    document.getElementById("beforeBtn").onclick = () => show(false);
+    document.getElementById("afterBtn").onclick = () => show(true);
+    show(false);
+  </script>
+</body>
+</html>

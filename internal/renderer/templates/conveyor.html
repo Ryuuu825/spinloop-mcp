@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} · Spinloop</title>
+  <style>{{css}}</style>
+</head>
+<body>
+  <nav class="container-fluid">
+    <ul><li><a href="/">← Spinloop</a></li></ul>
+    <ul><li><span class="chip">{{.StyleLabel}}</span></li></ul>
+  </nav>
+  <main class="container">
+    <header class="page-head">
+      <h1>{{.Title}}</h1>
+      <p class="muted">Watch the packet move. Pause whenever you want.</p>
+    </header>
+    <p><button id="toggle">Pause</button></p>
+    <div class="belt" id="belt">
+      <div class="track"></div>
+      <div class="packet" id="packet"></div>
+    </div>
+  </main>
+  <script>
+    const data = {{.Payload}};
+    const belt = document.getElementById("belt");
+    const packet = document.getElementById("packet");
+    packet.textContent = data.packet_label;
+    const stations = data.stations;
+    stations.forEach((station, i) => {
+      const el = document.createElement("div");
+      el.className = "station";
+      el.style.left = pos(i) + "%";
+      el.innerHTML = `<div class="box"><div class="name">${escapeHtml(station.label)}</div><div class="detail">${escapeHtml(station.detail)}</div></div>`;
+      belt.appendChild(el);
+    });
+
+    let i = 0;
+    let playing = true;
+    let timer = null;
+
+    function pos(index) {
+      if (stations.length === 1) return 50;
+      return 12 + (index * 76 / (stations.length - 1));
+    }
+
+    function show() {
+      [...belt.querySelectorAll(".station")].forEach((el, idx) => el.classList.toggle("on", idx === i));
+      packet.style.left = pos(i) + "%";
+    }
+
+    function loop() {
+      if (!playing) return;
+      i = (i + 1) % stations.length;
+      show();
+      timer = setTimeout(loop, 1400);
+    }
+
+    document.getElementById("toggle").onclick = () => {
+      playing = !playing;
+      document.getElementById("toggle").textContent = playing ? "Pause" : "Play";
+      if (playing) loop();
+      else clearTimeout(timer);
+    };
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    show();
+    timer = setTimeout(loop, 1400);
+  </script>
+</body>
+</html>

@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} · Spinloop</title>
+  <style>{{css}}</style>
+</head>
+<body>
+  <nav class="container-fluid">
+    <ul><li><a href="/">← Spinloop</a></li></ul>
+    <ul><li><span class="chip">{{.StyleLabel}}</span></li></ul>
+  </nav>
+  <main class="container">
+    <header class="page-head">
+      <h1>{{.Title}}</h1>
+      <p class="muted">Click a path and watch the request walk through.</p>
+    </header>
+    <div class="toy-actions">
+      <button class="happy" id="happy">Happy Path</button>
+      <button class="break" id="break">Break It</button>
+    </div>
+    <div class="steps" id="steps"></div>
+    <div class="result" id="result"></div>
+  </main>
+  <script>
+    const data = {{.Payload}};
+    const stepsEl = document.getElementById("steps");
+    const resultEl = document.getElementById("result");
+    let timer = null;
+
+    function render(path) {
+      stepsEl.innerHTML = path.map(step => `
+        <div class="step">
+          <div class="dot"></div>
+          <div><div class="label">${escapeHtml(step.label)}</div><div class="detail">${escapeHtml(step.detail)}</div></div>
+        </div>`).join("");
+    }
+
+    function play(path, ok) {
+      clearTimeout(timer);
+      render(path);
+      resultEl.textContent = "";
+      const nodes = [...stepsEl.children];
+      let i = 0;
+      const tick = () => {
+        nodes.forEach(n => n.classList.remove("on", "ok", "bad"));
+        if (i < nodes.length) {
+          nodes[i].classList.add("on");
+          i += 1;
+          timer = setTimeout(tick, 650);
+          return;
+        }
+        const last = nodes[nodes.length - 1];
+        last.classList.add(ok ? "ok" : "bad");
+        resultEl.textContent = ok ? data.success_line : data.fail_line;
+        resultEl.style.color = ok ? "#15803d" : "#be123c";
+      };
+      tick();
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    render(data.happy_path);
+    document.getElementById("happy").onclick = () => play(data.happy_path, true);
+    document.getElementById("break").onclick = () => play(data.break_path, false);
+  </script>
+</body>
+</html>

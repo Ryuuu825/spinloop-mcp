@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spinloop</title>
+  <style>{{css}}</style>
+</head>
+<body>
+  <nav class="container-fluid">
+    <ul><li><strong class="brand">Spinloop</strong></li></ul>
+    <ul><li><a href="/settings">Settings</a></li></ul>
+  </nav>
+  <main class="container">
+    <header class="hero">
+      <h1>Session toys</h1>
+      <p>Short visual pages from the current coding task. Open one and click around while the main agent works.</p>
+    </header>
+    {{if eq .Status.State "generating"}}
+      <article class="status-banner generating">
+        <strong>Generating {{.Status.Title}}</strong>
+        <p>The toy is still rendering. This page refreshes when it lands.</p>
+      </article>
+    {{end}}
+    {{if eq .Status.State "error"}}
+      <article class="status-banner error">
+        <strong>Could not generate {{.Status.Title}}</strong>
+        <p>{{.Status.Error}}</p>
+      </article>
+    {{end}}
+    <section class="catalog" id="list">
+      {{if .Articles}}
+        {{range .Articles}}
+          <a class="toy-card" href="/{{.Filename}}">
+            <article>
+              <div class="meta">
+                <span class="chip">{{styleLabel .Style}}</span>
+                <span>{{formatTime .CreatedAt}}</span>
+              </div>
+              <h2>{{.Title}}</h2>
+              <p>{{.Summary}}</p>
+            </article>
+          </a>
+        {{end}}
+      {{else}}
+        <article>No toys yet. The next render will show up here.</article>
+      {{end}}
+    </section>
+  </main>
+  <script>
+    let last = "";
+    async function refresh() {
+      try {
+        const [manifestRes, statusRes] = await Promise.all([
+          fetch("/manifest.json", { cache: "no-store" }),
+          fetch("/status.json", { cache: "no-store" }),
+        ]);
+        if (!manifestRes.ok) return;
+        const manifest = await manifestRes.text();
+        const status = statusRes.ok ? await statusRes.text() : "";
+        const text = manifest + "\n" + status;
+        if (!last) { last = text; return; }
+        if (text !== last) location.reload();
+      } catch (_) {}
+    }
+    setInterval(refresh, 2000);
+    refresh();
+  </script>
+</body>
+</html>

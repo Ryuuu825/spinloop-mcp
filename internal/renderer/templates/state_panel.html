@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} · Spinloop</title>
+  <style>{{css}}</style>
+</head>
+<body>
+  <nav class="container-fluid">
+    <ul><li><a href="/">← Spinloop</a></li></ul>
+    <ul><li><span class="chip">{{.StyleLabel}}</span></li></ul>
+  </nav>
+  <main class="container">
+    <header class="page-head">
+      <h1>{{.Title}}</h1>
+      <p class="muted">Press an action to move the live state.</p>
+    </header>
+    <div class="badges" id="badges"></div>
+    <div class="actions" id="actions"></div>
+    <div class="note" id="note">Pick an action to move the state.</div>
+  </main>
+  <script>
+    const data = {{.Payload}};
+    let current = data.initial;
+    const badges = document.getElementById("badges");
+    const actions = document.getElementById("actions");
+    const note = document.getElementById("note");
+
+    function paint() {
+      badges.innerHTML = data.states.map(s => `<div class="state-badge ${eq(s, current) ? "on" : ""}">${escapeHtml(s)}</div>`).join("");
+      actions.innerHTML = "";
+      data.actions.forEach(action => {
+        const btn = document.createElement("button");
+        btn.textContent = action.label;
+        btn.disabled = !eq(action.from, current);
+        if (btn.disabled) btn.classList.add("secondary");
+        btn.onclick = () => {
+          current = action.to;
+          note.textContent = action.note;
+          paint();
+        };
+        actions.appendChild(btn);
+      });
+    }
+
+    function eq(a, b) { return String(a).toLowerCase() === String(b).toLowerCase(); }
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+    paint();
+  </script>
+</body>
+</html>
