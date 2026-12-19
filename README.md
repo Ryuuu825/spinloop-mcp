@@ -1,6 +1,8 @@
 # spinloop-mcp
 
-Local MCP server that turns a short coding summary into a clickable visual toy and files it in a localhost catalog.
+Local MCP server that turns a short coding handoff into an explanation page and files it in a localhost catalog.
+
+The primary coding agent only passes a title, a brief summary, the workspace path, and optional file paths. A secondary model writes the article. Generation is non-blocking.
 
 ## Build
 
@@ -43,5 +45,12 @@ Then open the printed catalog URL.
   }
 }
 ```
+
+Tool: `render_visual_toy`
+
+- `title`: short name of the function or feature
+- `summary`: raw task handoff; a short summary is enough
+- `workspace_path`: absolute path of the current project
+- `files`: optional relative paths the secondary model may read
 
 Optional env: `SPINLOOP_BASE_URL`, `SPINLOOP_API_KEY`, `SPINLOOP_MODEL`, `SPINLOOP_TIMEOUT` (seconds, default 120), `SPINLOOP_PORT` (default 7432), `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`.
