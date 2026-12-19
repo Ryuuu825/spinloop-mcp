@@ -13,13 +13,13 @@
   </nav>
   <main class="container">
     <header class="hero">
-      <h1>Session toys</h1>
-      <p>Short visual pages from the current coding task. Open one and click around while the main agent works.</p>
+      <h1>Session notes</h1>
+      <p>Short explanation pages for the current coding task. Open one and read while the main agent works.</p>
     </header>
     {{if eq .Status.State "generating"}}
       <article class="status-banner generating">
-        <strong>Generating {{.Status.Title}}</strong>
-        <p>The toy is still rendering. This page refreshes when it lands.</p>
+        <strong>Writing {{.Status.Title}}</strong>
+        <p>The explanation is still rendering. This page refreshes when it lands.</p>
       </article>
     {{end}}
     {{if eq .Status.State "error"}}
@@ -31,19 +31,25 @@
     <section class="catalog" id="list">
       {{if .Articles}}
         {{range .Articles}}
-          <a class="toy-card" href="/{{.Filename}}">
-            <article>
-              <div class="meta">
-                <span class="chip">{{styleLabel .Style}}</span>
-                <span>{{formatTime .CreatedAt}}</span>
-              </div>
-              <h2>{{.Title}}</h2>
-              <p>{{.Summary}}</p>
-            </article>
-          </a>
+          <div class="note-card">
+            <a class="toy-card" href="/{{.Filename}}">
+              <article>
+                <div class="meta">
+                  <span class="chip">{{styleLabel .Style}}</span>
+                  <span>{{formatTime .CreatedAt}}</span>
+                </div>
+                <h2>{{.Title}}</h2>
+                <p>{{.Summary}}</p>
+              </article>
+            </a>
+            <form method="post" action="/delete" onsubmit="return confirm('Remove this article?')">
+              <input type="hidden" name="filename" value="{{.Filename}}">
+              <button type="submit" class="secondary outline remove-btn">Remove</button>
+            </form>
+          </div>
         {{end}}
       {{else}}
-        <article>No toys yet. The next render will show up here.</article>
+        <article>No notes yet. The next render will show up here.</article>
       {{end}}
     </section>
   </main>

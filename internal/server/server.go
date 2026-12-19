@@ -16,16 +16,18 @@ import (
 	"time"
 
 	"spinloop-mcp/internal/config"
+	"spinloop-mcp/internal/renderer"
 	"spinloop-mcp/internal/ui"
 )
 
 const portFallbackLimit = 32
 
 type Server struct {
-	mu   sync.RWMutex
-	root string
-	url  string
-	cfg  *config.Store
+	mu      sync.RWMutex
+	root    string
+	url     string
+	cfg     *config.Store
+	archive *renderer.Archive
 }
 
 type settingsPage struct {
@@ -50,6 +52,12 @@ func New(cfg *config.Store) *Server {
 func (s *Server) SetRoot(dir string) {
 	s.mu.Lock()
 	s.root = dir
+	s.mu.Unlock()
+}
+
+func (s *Server) SetArchive(archive *renderer.Archive) {
+	s.mu.Lock()
+	s.archive = archive
 	s.mu.Unlock()
 }
 
@@ -120,6 +128,10 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		s.handleSettings(w, r)
 		return
 	}
+	if r.URL.Path == "/delete" {
+		s.handleDelete(w, r)
+		return
+	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -155,6 +167,33 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.ServeFile(w, r, path)
+}
+
+func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "could not read form", http.StatusBadRequest)
+		return
+	}
+
+	s.mu.RLock()
+	root := s.root
+	archive := s.archive
+	s.mu.RUnlock()
+
+	if root == "" || archive == nil {
+		http.Error(w, "catalog unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	filename := strings.TrimSpace(r.FormValue("filename"))
+	if err := archive.DeleteFromDir(root, filename); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
@@ -254,7 +293,7 @@ func waitingPage() string {
   <main class="container">
     <article>
       <h1>Spinloop is waiting</h1>
-      <p>The first toy will land here.</p>
+      <p>The first explanation page will land here.</p>
       <p><a href="/settings">Open settings</a></p>
     </article>
   </main>

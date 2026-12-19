@@ -3,7 +3,6 @@ package renderer
 import (
 	"bytes"
 	"embed"
-	"fmt"
 	"html/template"
 	"sync"
 	"time"
@@ -15,11 +14,9 @@ import (
 var templateFS embed.FS
 
 type Page struct {
-	Title      string
-	Style      string
-	StyleLabel string
-	Summary    string
-	Payload    any
+	Title   string
+	Summary string
+	Body    template.HTML
 }
 
 type CatalogPage struct {
@@ -33,20 +30,22 @@ var (
 	tmplErr  error
 )
 
-func RenderToy(style, title, summary string, payload any) ([]byte, error) {
+func RenderArticle(title, summary, fragment string) ([]byte, error) {
+	body, err := SanitizeFragment(fragment)
+	if err != nil {
+		return nil, err
+	}
 	t, err := templates()
 	if err != nil {
 		return nil, err
 	}
 	page := Page{
-		Title:      title,
-		Style:      style,
-		StyleLabel: styleLabel(style),
-		Summary:    summary,
-		Payload:    payload,
+		Title:   title,
+		Summary: clipText(summary, 280),
+		Body:    body,
 	}
 	var buf bytes.Buffer
-	if err := t.ExecuteTemplate(&buf, style+".html", page); err != nil {
+	if err := t.ExecuteTemplate(&buf, "article.html", page); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
@@ -85,39 +84,19 @@ func formatTime(raw string) string {
 
 func styleLabel(style string) string {
 	switch style {
-	case StyleTrafficLight:
+	case "", "article":
+		return "Explanation"
+	case "traffic_light":
 		return "Traffic Light"
-	case StyleConveyor:
+	case "conveyor":
 		return "Conveyor"
-	case StyleBeforeAfter:
+	case "before_after":
 		return "Before / After"
-	case StyleStatePanel:
+	case "state_panel":
 		return "State Panel"
-	case StyleFlipCards:
+	case "flip_cards":
 		return "Flip Cards"
 	default:
 		return style
-	}
-}
-
-func SamplePayload(style string) (any, string, error) {
-	switch style {
-	case StyleTrafficLight:
-		raw := `{"title":"Token refresh","happy_path":[{"label":"Read cookie","detail":"Session cookie is present"},{"label":"Check expiry","detail":"Access token still valid"},{"label":"Allow request","detail":"Handler continues"},{"label":"Return 200","detail":"Caller gets payload"}],"break_path":[{"label":"Read cookie","detail":"Session cookie is present"},{"label":"Check expiry","detail":"Access token expired"},{"label":"Refresh fails","detail":"Refresh token revoked"},{"label":"Return 401","detail":"Client must login again"}],"success_line":"Valid session continues without a refresh.","fail_line":"Expired session dies when refresh is rejected."}`
-		return Parse(style, raw, "Token refresh")
-	case StyleConveyor:
-		raw := `{"title":"Token refresh","packet_label":"session","stations":[{"label":"Read cookie","detail":"Load session from request"},{"label":"Check expiry","detail":"Compare exp with clock"},{"label":"Call refresh","detail":"Swap refresh token"},{"label":"Store token","detail":"Write new cookie"}]}`
-		return Parse(style, raw, "Token refresh")
-	case StyleBeforeAfter:
-		raw := `{"title":"Token refresh","before":[{"key":"access","value":"expired"},{"key":"refresh","value":"present"},{"key":"user","value":"ken"}],"after":[{"key":"access","value":"fresh jwt","changed":true},{"key":"refresh","value":"rotated","changed":true},{"key":"user","value":"ken","changed":false},{"key":"exp","value":"+15m","changed":true}]}`
-		return Parse(style, raw, "Token refresh")
-	case StyleStatePanel:
-		raw := `{"title":"Token refresh","states":["Idle","Running","Failed","Done"],"initial":"Idle","actions":[{"label":"Start refresh","from":"Idle","to":"Running","note":"Refresh call in flight"},{"label":"Succeed","from":"Running","to":"Done","note":"New access token stored"},{"label":"Reject","from":"Running","to":"Failed","note":"Refresh token revoked"}]}`
-		return Parse(style, raw, "Token refresh")
-	case StyleFlipCards:
-		raw := `{"title":"Token refresh","cards":[{"heading":"What Changed","points":["Refresh moved server-side","Cookie is HttpOnly"]},{"heading":"Hidden Assumptions","points":["Clock skew under 30s","Refresh token still stored"]},{"heading":"Where to Check First","points":["401 retry loop","Set-Cookie header"]}]}`
-		return Parse(style, raw, "Token refresh")
-	default:
-		return nil, "", fmt.Errorf("unknown style %q", style)
 	}
 }

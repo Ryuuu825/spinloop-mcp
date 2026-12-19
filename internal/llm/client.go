@@ -68,6 +68,36 @@ func New(cfg *config.Store) *Client {
 
 func (c *Client) Model() string { return c.cfg.Get().Model }
 
+func (c *Client) CompleteText(ctx context.Context, system, user string) (string, error) {
+	messages := []Message{
+		{Role: "system", Content: system},
+		{Role: "user", Content: user},
+	}
+	attempts := []chatRequest{
+		c.request(messages, "low", nil),
+		c.request(messages, "", nil),
+	}
+
+	var lastErr error
+	for i, req := range attempts {
+		if i > 0 && sameAttempt(attempts[i-1], req) {
+			continue
+		}
+		text, err := c.do(ctx, req)
+		if err == nil {
+			return text, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		if !retryable(err) {
+			return "", err
+		}
+	}
+	return "", lastErr
+}
+
 func (c *Client) CompleteJSON(ctx context.Context, system, user, schemaName string, schema map[string]any) (string, error) {
 	messages := []Message{
 		{Role: "system", Content: system},

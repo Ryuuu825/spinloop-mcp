@@ -12,6 +12,30 @@ import (
 	"spinloop-mcp/internal/config"
 )
 
+func TestCompleteText(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{
+				{"message": map[string]any{"content": `<p>Hello</p>`}},
+			},
+		})
+	}))
+	defer srv.Close()
+
+	t.Setenv("SPINLOOP_BASE_URL", srv.URL)
+	t.Setenv("SPINLOOP_API_KEY", "test-key")
+	t.Setenv("SPINLOOP_MODEL", "demo")
+
+	client := New(config.Load())
+	got, err := client.CompleteText(context.Background(), "sys", "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != `<p>Hello</p>` {
+		t.Fatalf("got %q", got)
+	}
+}
+
 func TestUserAgentWithoutOpenCodeSession(t *testing.T) {
 	var gotSession, gotUA string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

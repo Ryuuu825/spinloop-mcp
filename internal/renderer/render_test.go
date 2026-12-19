@@ -7,41 +7,87 @@ import (
 	"testing"
 )
 
-func TestRenderAllStyles(t *testing.T) {
-	for _, style := range Styles {
-		payload, title, err := SamplePayload(style)
-		if err != nil {
-			t.Fatalf("%s sample: %v", style, err)
-		}
-		html, err := RenderToy(style, title, "sample summary", payload)
-		if err != nil {
-			t.Fatalf("%s render: %v", style, err)
-		}
-		text := string(html)
-		if !strings.Contains(text, "<!DOCTYPE html>") {
-			t.Fatalf("%s missing doctype", style)
-		}
-		if !strings.Contains(text, title) {
-			t.Fatalf("%s missing title", style)
-		}
-		if !strings.Contains(text, "Pico CSS") {
-			t.Fatalf("%s missing embedded Pico CSS", style)
-		}
+func TestRenderArticle(t *testing.T) {
+	html, err := RenderArticle("Token refresh", "Rotate the refresh token.", `<h2>What this change is</h2><p>Refresh happens on the server.</p>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(html)
+	if !strings.Contains(text, "<!DOCTYPE html>") {
+		t.Fatal("missing doctype")
+	}
+	if !strings.Contains(text, "Token refresh") {
+		t.Fatal("missing title")
+	}
+	if !strings.Contains(text, "Refresh happens on the server.") {
+		t.Fatal("missing body")
+	}
+	if !strings.Contains(text, "Pico CSS") {
+		t.Fatal("missing embedded Pico CSS")
+	}
+}
+
+func TestSanitizeStripsScript(t *testing.T) {
+	got, err := SanitizeFragment(`<h2>Safe</h2><script>alert(1)</script><p onclick="x()">Hello</p>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(got)
+	if strings.Contains(text, "script") || strings.Contains(text, "onclick") || strings.Contains(text, "alert") {
+		t.Fatalf("unsafe html survived: %s", text)
+	}
+	if !strings.Contains(text, "Hello") {
+		t.Fatalf("lost text: %s", text)
+	}
+}
+
+func TestNormalizeFullDocument(t *testing.T) {
+	got := NormalizeFragment("```html\n<!DOCTYPE html><html><body><p>Hi</p></body></html>\n```")
+	if got != "<p>Hi</p>" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestArchiveDelete(t *testing.T) {
+	workspace := t.TempDir()
+	archive := &Archive{}
+	html, err := RenderArticle("Token refresh", "sample summary", `<p>Refresh the session cookie.</p>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	article, err := archive.WriteToy(workspace, "article", "Token refresh", "sample summary", html)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := archive.DeleteFromDir(Dir(workspace), article.Filename); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(Dir(workspace), article.Filename)); !os.IsNotExist(err) {
+		t.Fatalf("article file still present: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(Dir(workspace), "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), article.Filename) {
+		t.Fatalf("manifest still lists %s: %s", article.Filename, raw)
+	}
+	if err := archive.DeleteFromDir(Dir(workspace), "../index.html"); err == nil {
+		t.Fatal("expected path traversal to fail")
+	}
+	if err := archive.DeleteFromDir(Dir(workspace), "index.html"); err == nil {
+		t.Fatal("expected index.html delete to fail")
 	}
 }
 
 func TestArchiveWrite(t *testing.T) {
 	workspace := t.TempDir()
 	archive := &Archive{}
-	payload, title, err := SamplePayload(StyleFlipCards)
+	html, err := RenderArticle("Token refresh", "sample summary", `<p>Refresh the session cookie.</p>`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	html, err := RenderToy(StyleFlipCards, title, "sample summary", payload)
-	if err != nil {
-		t.Fatal(err)
-	}
-	article, err := archive.WriteToy(workspace, StyleFlipCards, title, "sample summary", html)
+	article, err := archive.WriteToy(workspace, "article", "Token refresh", "sample summary", html)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,22 +106,17 @@ func TestArchiveWrite(t *testing.T) {
 	}
 }
 
-func TestParseConveyorAliases(t *testing.T) {
-	raw := `{"title":"Port fallback","packet":"request","steps":[{"name":"Bind port","description":"Try 7432 first"},{"name":"Port busy","description":"Listen on the next port"},{"name":"Serve catalog","description":"Return the live URL"}]}`
-	payload, title, err := Parse(StyleConveyor, raw, "fallback")
-	if err != nil {
+func TestReadContextFilesRejectsEscape(t *testing.T) {
+	workspace := t.TempDir()
+	if err := os.WriteFile(filepath.Join(workspace, "ok.go"), []byte("package demo\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	data := payload.(Conveyor)
-	if title != "Port fallback" || data.PacketLabel != "request" || len(data.Stations) != 3 {
-		t.Fatalf("%+v", data)
+	got := ReadContextFiles(workspace, []string{"../secret.txt", "ok.go", ".env"})
+	if !strings.Contains(got, "package demo") {
+		t.Fatalf("missing allowed file: %s", got)
 	}
-}
-
-func TestExtractJSON(t *testing.T) {
-	got := ExtractJSON("```json\n{\"title\":\"x\"}\n```")
-	if got != `{"title":"x"}` {
-		t.Fatalf("got %q", got)
+	if strings.Contains(got, "secret") {
+		t.Fatalf("escaped path was read: %s", got)
 	}
 }
 

@@ -5,37 +5,64 @@ import (
 	"strings"
 )
 
-const systemPrompt = `You are a Visual Fidget Toy Generator for a software engineer.
-Your ONLY job is to turn a short function/logic summary into compact JSON that fills a prebuilt interactive toy page.
+const systemPrompt = `You write a tiny waiting note for a software engineer. This is not a design doc.
 
-The engineer will glance at or click the toy for 30–60 seconds while waiting for their main AI agent to finish coding.
+Write in Traditional Chinese (繁體中文). Keep it casual, like talking to a teammate. No formal 書面語. Avoid words like 本篇、應、須、進行、予以.
 
-### Strict Design Principles
-- Zero cognitive load: no quizzes, no typing, no walls of text.
-- Short, plain labels (max 6–8 words per label).
-- Stay faithful to the given title and summary. Invent plausible field names and steps only when the summary is thin.
-- Output ONLY valid JSON. No markdown fences, no commentary.
+Keep code identifiers, file names, APIs, and HTML tags unchanged.
 
-### Selected Toy Style: %s
-Fill ONLY the JSON schema for this style:
-1. traffic_light: happy_path and break_path each have 3–4 steps. Each step has a short label and a one-line detail. success_line and fail_line are one sentence each.
-2. conveyor: packet_label is 1–3 words. stations has 3–4 items with short label and one-line detail.
-3. before_after: before and after each have 3–6 fields with key and value. Mark changed/added after-fields with "changed": true.
-4. state_panel: states has 3–4 names such as Idle, Running, Failed, Done. initial must be one of states. actions has 2–3 items; from/to must be values from states.
-5. flip_cards: exactly 3 cards titled "What Changed", "Hidden Assumptions", and "Where to Check First". Each card has 1–2 short bullet points.`
+Return ONLY an HTML fragment. No markdown fences, no commentary, no <html>, no <head>, no <body>, no <style>, and no <script>.
 
-func System(style string) string {
-	return fmt.Sprintf(systemPrompt, style)
+Allowed tags: h2, p, ul, ol, li, code, strong, br.
+
+Use exactly this shape:
+<h2>在做什麼</h2>
+<p>一句話講完。</p>
+<h2>怎麼走</h2>
+<ol>
+<li>短步驟</li>
+</ol>
+<h2>注意</h2>
+<ul>
+<li>最多三點</li>
+</ul>
+
+Hard limits:
+- 怎麼走: 3 to 5 steps
+- 注意: 0 to 3 items; omit the whole 注意 section if there is nothing useful
+- Each line is one short sentence, about 20 Chinese characters if you can
+- No long paragraphs
+- No nested lists
+- Do not dump function names, lock names, or file-by-file internals unless the engineer must see them
+
+Stay faithful to the given title, summary, and file excerpts. If the context is thin, say only what is known.`
+
+func System() string {
+	return systemPrompt
 }
 
-func User(title, summary, style string) string {
+func User(title, summary, files string) string {
 	var b strings.Builder
 	b.WriteString("Title: ")
 	b.WriteString(strings.TrimSpace(title))
-	b.WriteString("\nStyle: ")
-	b.WriteString(style)
 	b.WriteString("\nSummary:\n")
 	b.WriteString(strings.TrimSpace(summary))
-	b.WriteString("\n\nReturn only the JSON object for this style.")
+	if strings.TrimSpace(files) != "" {
+		b.WriteString("\n\nFile excerpts:\n")
+		b.WriteString(strings.TrimSpace(files))
+	}
+	b.WriteString("\n\n用輕鬆的繁體中文，寫成很短的筆記。只回傳 HTML fragment。")
 	return b.String()
+}
+
+func RetryUser(title, summary, files, previous string) string {
+	return fmt.Sprintf("%s\n\nThe previous reply was not a usable HTML fragment:\n%s\n\nReturn only a short Traditional Chinese HTML fragment this time.", User(title, summary, files), clip(previous, 400))
+}
+
+func clip(s string, n int) string {
+	s = strings.TrimSpace(s)
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "..."
 }

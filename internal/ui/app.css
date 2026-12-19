@@ -77,6 +77,22 @@ a.toy-card article {
   height: 100%;
 }
 
+.note-card {
+  display: grid;
+  gap: .6rem;
+}
+
+.remove-btn {
+  width: auto;
+  margin: 0;
+  padding: .35rem .8rem;
+  font-size: .85rem;
+}
+
+nav form {
+  margin: 0;
+}
+
 .meta {
   display: flex;
   gap: .75rem;
@@ -337,6 +353,24 @@ a.toy-card article {
 .face.back {
   transform: rotateY(180deg);
   background: #eff6ff;
+}
+
+.explain {
+  max-width: 40rem;
+}
+
+.explain h2 {
+  margin-top: 1.4rem;
+  font-size: 1.15rem;
+}
+
+.explain p,
+.explain li {
+  font-size: 1.02rem;
+}
+
+.explain pre {
+  overflow-x: auto;
 }
 
 .settings-card {

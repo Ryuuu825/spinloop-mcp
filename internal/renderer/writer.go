@@ -89,6 +89,37 @@ func (a *Archive) SetStatus(workspace string, status Status) error {
 	return writeCatalog(dir, articles)
 }
 
+func (a *Archive) DeleteFromDir(dir, filename string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	if !ValidArticleName(filename) {
+		return fmt.Errorf("invalid article filename")
+	}
+	if err := os.Remove(filepath.Join(dir, filename)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+
+	articles, err := loadManifest(dir)
+	if err != nil {
+		return err
+	}
+	kept := make([]Article, 0, len(articles))
+	for _, article := range articles {
+		if article.Filename != filename {
+			kept = append(kept, article)
+		}
+	}
+	return writeCatalog(dir, kept)
+}
+
+func ValidArticleName(name string) bool {
+	if name == "" || name == "index.html" || strings.Contains(name, "..") || strings.ContainsAny(name, `/\`) {
+		return false
+	}
+	return strings.HasSuffix(name, ".html")
+}
+
 func (a *Archive) EnsureCatalog(workspace string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()

@@ -5,12 +5,10 @@ import (
 	"flag"
 	"fmt"
 	"log"
-	"math/rand/v2"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strings"
-	"sync"
 	"syscall"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -22,16 +20,13 @@ import (
 	"spinloop-mcp/internal/server"
 )
 
-type renderArgs struct {
-	Title          string `json:"title" jsonschema:"short name of the function or feature"`
-	Summary        string `json:"summary" jsonschema:"concise technical summary, under 30 lines"`
-	WorkspacePath  string `json:"workspace_path" jsonschema:"absolute path of the current project"`
-	PreferredStyle string `json:"preferred_style,omitempty" jsonschema:"auto, traffic_light, conveyor, before_after, state_panel, or flip_cards"`
-}
+const articleStyle = "article"
 
-type stylePicker struct {
-	mu   sync.Mutex
-	last string
+type renderArgs struct {
+	Title         string   `json:"title" jsonschema:"short name of the function or feature"`
+	Summary       string   `json:"summary" jsonschema:"raw task handoff from the coding agent; a short summary is enough"`
+	WorkspacePath string   `json:"workspace_path" jsonschema:"absolute path of the current project"`
+	Files         []string `json:"files,omitempty" jsonschema:"optional relative file paths the secondary model may read for context"`
 }
 
 type app struct {
@@ -39,7 +34,6 @@ type app struct {
 	llm     *llm.Client
 	archive *renderer.Archive
 	http    *server.Server
-	picker  *stylePicker
 }
 
 func main() {
@@ -47,7 +41,7 @@ func main() {
 	log.SetFlags(log.LstdFlags | log.Lmsgprefix)
 	log.SetPrefix("spinloop: ")
 
-	testMode := flag.Bool("test", false, "generate a sample toy synchronously and serve the catalog")
+	testMode := flag.Bool("test", false, "generate a sample explanation synchronously and serve the catalog")
 	workspace := flag.String("workspace", "", "workspace path for -test (default: current directory)")
 	flag.Parse()
 
@@ -65,10 +59,10 @@ func main() {
 		return
 	}
 
-	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "spinloop-mcp", Version: "0.1.0"}, nil)
+	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "spinloop-mcp", Version: "0.2.0"}, nil)
 	mcp.AddTool(mcpServer, &mcp.Tool{
 		Name:        "render_visual_toy",
-		Description: "Queue a short interactive visual toy for the current coding task. Returns immediately; open the local Spinloop catalog to watch it.",
+		Description: "Queue a short explanation page for the current coding task. Pass a brief summary; the secondary model writes the article. Returns immediately; open the local Spinloop catalog to read it.",
 	}, application.renderVisualToy)
 
 	if err := mcpServer.Run(context.Background(), &mcp.StdioTransport{}); err != nil {
@@ -79,13 +73,14 @@ func main() {
 
 func newApp() *app {
 	cfg := config.Load()
-	return &app{
+	application := &app{
 		cfg:     cfg,
 		llm:     llm.New(cfg),
 		archive: &renderer.Archive{},
 		http:    server.New(cfg),
-		picker:  &stylePicker{},
 	}
+	application.http.SetArchive(application.archive)
+	return application
 }
 
 func (a *app) startHTTP() error {
@@ -103,10 +98,6 @@ func (a *app) renderVisualToy(ctx context.Context, req *mcp.CallToolRequest, arg
 	title := strings.TrimSpace(args.Title)
 	summary := strings.TrimSpace(args.Summary)
 	workspace := strings.TrimSpace(args.WorkspacePath)
-	preferred := strings.TrimSpace(args.PreferredStyle)
-	if preferred == "" {
-		preferred = renderer.StyleAuto
-	}
 
 	if title == "" || summary == "" || workspace == "" {
 		return toolError("title, summary, and workspace_path are required"), nil, nil
@@ -118,73 +109,63 @@ func (a *app) renderVisualToy(ctx context.Context, req *mcp.CallToolRequest, arg
 	if err != nil || !info.IsDir() {
 		return toolError("workspace_path must be an existing directory"), nil, nil
 	}
-	if !renderer.ValidStyle(preferred) {
-		return toolError("preferred_style must be auto, traffic_light, conveyor, before_after, state_panel, or flip_cards"), nil, nil
-	}
 
-	style := a.picker.pick(preferred)
 	if err := a.archive.EnsureCatalog(workspace); err != nil {
 		log.Printf("catalog init failed: %v", err)
 	}
-	if err := a.archive.SetStatus(workspace, renderer.Status{State: "generating", Title: title, Style: style}); err != nil {
+	if err := a.archive.SetStatus(workspace, renderer.Status{State: "generating", Title: title, Style: articleStyle}); err != nil {
 		log.Printf("status write failed: %v", err)
 	}
 	a.http.SetRoot(renderer.Dir(workspace))
 
-	go a.generate(workspace, title, summary, style)
+	go a.generate(workspace, title, summary, args.Files)
 
-	msg := fmt.Sprintf("Spinloop queued (%s). Open %s", style, catalogURL(a.http))
+	msg := fmt.Sprintf("Spinloop queued. Open %s", catalogURL(a.http))
 	return &mcp.CallToolResult{
 		Content: []mcp.Content{&mcp.TextContent{Text: msg}},
 	}, nil, nil
 }
 
-func (a *app) generate(workspace, title, summary, style string) {
+func (a *app) generate(workspace, title, summary string, files []string) {
 	ctx, cancel := context.WithTimeout(context.Background(), a.cfg.Get().Timeout)
 	defer cancel()
 
-	schemaName, schema := renderer.Schema(style)
-	raw, err := a.llm.CompleteJSON(ctx, prompts.System(style), prompts.User(title, summary, style), schemaName, schema)
+	excerpts := renderer.ReadContextFiles(workspace, files)
+	raw, err := a.llm.CompleteText(ctx, prompts.System(), prompts.User(title, summary, excerpts))
 	if err != nil {
-		a.failGenerate(workspace, title, style, "llm", err)
+		a.failGenerate(workspace, title, "llm", err)
 		return
 	}
 
-	payload, pageTitle, err := renderer.Parse(style, raw, title)
+	html, err := renderer.RenderArticle(title, summary, raw)
 	if err != nil {
-		log.Printf("parse failed (%s), retrying once: %v", style, err)
-		raw, retryErr := a.llm.CompleteJSON(ctx, prompts.System(style), prompts.User(title, summary, style), schemaName, schema)
+		log.Printf("render failed, retrying once: %v", err)
+		raw, retryErr := a.llm.CompleteText(ctx, prompts.System(), prompts.RetryUser(title, summary, excerpts, raw))
 		if retryErr != nil {
-			a.failGenerate(workspace, title, style, "llm", retryErr)
+			a.failGenerate(workspace, title, "llm", retryErr)
 			return
 		}
-		payload, pageTitle, err = renderer.Parse(style, raw, title)
+		html, err = renderer.RenderArticle(title, summary, raw)
 		if err != nil {
-			a.failGenerate(workspace, title, style, "parse", err)
+			a.failGenerate(workspace, title, "render", err)
 			return
 		}
 	}
 
-	html, err := renderer.RenderToy(style, pageTitle, summary, payload)
+	article, err := a.archive.WriteToy(workspace, articleStyle, title, summary, html)
 	if err != nil {
-		a.failGenerate(workspace, title, style, "render", err)
-		return
-	}
-
-	article, err := a.archive.WriteToy(workspace, style, pageTitle, summary, html)
-	if err != nil {
-		a.failGenerate(workspace, title, style, "write", err)
+		a.failGenerate(workspace, title, "write", err)
 		return
 	}
 	log.Printf("wrote %s", article.Filename)
 }
 
-func (a *app) failGenerate(workspace, title, style, stage string, err error) {
-	log.Printf("%s failed (%s): %v", stage, style, err)
+func (a *app) failGenerate(workspace, title, stage string, err error) {
+	log.Printf("%s failed: %v", stage, err)
 	if statusErr := a.archive.SetStatus(workspace, renderer.Status{
 		State: "error",
 		Title: title,
-		Style: style,
+		Style: articleStyle,
 		Error: err.Error(),
 	}); statusErr != nil {
 		log.Printf("status write failed: %v", statusErr)
@@ -207,13 +188,12 @@ func (a *app) runTest(workspace string) error {
 		workspace = abs
 	}
 
-	style := a.picker.pick(renderer.StyleAuto)
 	title := "Token refresh"
 	summary := "Read the session cookie, reject expired access tokens, call the refresh endpoint, rotate the refresh token, and write a new HttpOnly cookie. If refresh fails, return 401."
 
-	log.Printf("test render using model %s style %s", a.llm.Model(), style)
+	log.Printf("test render using model %s", a.llm.Model())
 	before, _ := filepath.Glob(filepath.Join(renderer.Dir(workspace), "*.html"))
-	a.generate(workspace, title, summary, style)
+	a.generate(workspace, title, summary, nil)
 
 	if err := a.archive.EnsureCatalog(workspace); err != nil {
 		return err
@@ -222,7 +202,7 @@ func (a *app) runTest(workspace string) error {
 
 	after, _ := filepath.Glob(filepath.Join(renderer.Dir(workspace), "*.html"))
 	if len(after) <= len(before) {
-		return fmt.Errorf("sample toy was not written; check SPINLOOP_BASE_URL and SPINLOOP_MODEL")
+		return fmt.Errorf("sample explanation was not written; check SPINLOOP_BASE_URL and SPINLOOP_MODEL")
 	}
 
 	log.Printf("catalog: %s", catalogURL(a.http))
@@ -233,29 +213,6 @@ func (a *app) runTest(workspace string) error {
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
 	<-sig
 	return nil
-}
-
-func (p *stylePicker) pick(preferred string) string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	if preferred != "" && preferred != renderer.StyleAuto {
-		p.last = preferred
-		return preferred
-	}
-
-	choices := make([]string, 0, len(renderer.Styles))
-	for _, style := range renderer.Styles {
-		if style != p.last {
-			choices = append(choices, style)
-		}
-	}
-	if len(choices) == 0 {
-		choices = renderer.Styles
-	}
-	chosen := choices[rand.IntN(len(choices))]
-	p.last = chosen
-	return chosen
 }
 
 func catalogURL(s *server.Server) string {
