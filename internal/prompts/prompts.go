@@ -15,7 +15,7 @@ Return ONLY an HTML fragment. No markdown fences, no commentary, no <html>, no <
 
 Allowed tags: h2, p, ul, li, pre, code, strong, br.
 
-Use exactly this shape:
+Use exactly this shape, in this order:
 <h2>在做什麼</h2>
 <p>一句話講完。</p>
 <h2>怎麼走</h2>
@@ -25,6 +25,9 @@ flowchart TD
   B -->|要| C[走這邊]
   B -->|不用| D[直接做完]
 </pre>
+<h2>解釋</h2>
+<p>用兩三句講點解係咁做。</p>
+<p>再講埋工程師而家要知嘅影響。</p>
 <h2>注意</h2>
 <ul class="watch-list">
 <li>
@@ -35,16 +38,20 @@ flowchart TD
 </ul>
 
 Hard limits:
+- 在做什麼: 1 or 2 short sentences, about 20 Chinese characters each
 - 怎麼走 is one Mermaid flowchart TD, 3 to 6 nodes
 - Node labels stay short, about 12 Chinese characters
 - Use a decision node only when the flow actually branches
 - No click, style, classDef, HTML, or markdown fences inside the diagram
+- 解釋: 3 to 6 short sentences, or 2 to 3 short paragraphs. This is the longer part.
+- Each 解釋 paragraph stays under about 60 Chinese characters
+- 解釋 explains why and what the engineer should understand. Do not retell the flowchart step by step
+- If the context is thin, write one short 解釋 paragraph about what is known
 - 注意: 0 to 3 trap cards; omit the whole 注意 section if there is nothing useful
 - Each 注意 card has a short title, then the wrong move, then the safer move
 - Do not repeat a step that the 怎麼走 diagram already shows
 - No internal function names in 注意 unless the engineer must see them
-- Each line outside the diagram is one short sentence, about 20 Chinese characters if you can
-- No long paragraphs
+- Lines outside 解釋 and the diagram stay short, about 20 Chinese characters
 - No nested lists
 - Do not dump function names, lock names, or file-by-file internals unless the engineer must see them
 
@@ -64,12 +71,12 @@ func User(title, summary, files string) string {
 		b.WriteString("\n\nFile excerpts:\n")
 		b.WriteString(strings.TrimSpace(files))
 	}
-	b.WriteString("\n\n用輕鬆的繁體中文，寫成很短的筆記。只回傳 HTML fragment。")
+	b.WriteString("\n\n用輕鬆的繁體中文。在做什麼寫一兩句。解釋寫長一點，3 到 6 句短句，或 2 到 3 段短段落。只回傳 HTML fragment。")
 	return b.String()
 }
 
 func RetryUser(title, summary, files, previous string) string {
-	return fmt.Sprintf("%s\n\nThe previous reply was not a usable HTML fragment:\n%s\n\nReturn only a short Traditional Chinese HTML fragment this time.", User(title, summary, files), clip(previous, 400))
+	return fmt.Sprintf("%s\n\nThe previous reply was not a usable HTML fragment:\n%s\n\nReturn the Traditional Chinese HTML fragment this time: short 在做什麼, 怎麼走 flowchart, longer 解釋, then 注意 if needed.", User(title, summary, files), clip(previous, 400))
 }
 
 func ReviseSystem() string {

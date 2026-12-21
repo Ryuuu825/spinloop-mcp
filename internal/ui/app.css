@@ -407,6 +407,10 @@ main.article-page {
   line-height: 1.65;
 }
 
+.explain p + p {
+  margin-top: .55rem;
+}
+
 .explain pre {
   overflow-x: auto;
 }

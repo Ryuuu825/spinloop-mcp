@@ -36,6 +36,26 @@ func TestRenderArticle(t *testing.T) {
 	}
 }
 
+func TestLongerExplanationSurvives(t *testing.T) {
+	fragment := `<h2>在做什麼</h2><p>分開解釋同修訂。</p><h2>怎麼走</h2><pre class="mermaid">flowchart TD
+A[開始] --> B[寫筆記]</pre><h2>解釋</h2><p>開頭一句就夠掃一眼。</p><p>解釋先講點解，再講工程師要知嘅影響。</p><h2>注意</h2><ul class="watch-list"><li><strong>舊稿</strong><p>舊稿冇解釋段。</p><p>新稿先加，舊稿唔使重寫。</p></li></ul>`
+	html, err := RenderArticle("Short intro", "Add a longer explanation.", fragment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(html)
+	intro := strings.Index(text, "<h2>在做什麼</h2>")
+	flow := strings.Index(text, "<h2>怎麼走</h2>")
+	explain := strings.Index(text, "<h2>解釋</h2>")
+	watch := strings.Index(text, "<h2>注意</h2>")
+	if intro < 0 || flow < intro || explain < flow || watch < explain {
+		t.Fatalf("rendered order intro=%d flow=%d explain=%d watch=%d", intro, flow, explain, watch)
+	}
+	if !strings.Contains(text, "開頭一句就夠掃一眼。") || !strings.Contains(text, "再講工程師要知嘅影響。") {
+		t.Fatal("longer explanation was stripped")
+	}
+}
+
 func TestGraphifyWalkthrough(t *testing.T) {
 	got := GraphifyWalkthrough(`<h2>怎麼走</h2><ol><li>讀 cookie</li><li>過期就刷新</li><li>寫回 session</li></ol>`)
 	if !strings.Contains(got, `class="mermaid"`) || !strings.Contains(got, "flowchart TD") {
