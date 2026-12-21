@@ -167,6 +167,18 @@ func RenderGroupedCatalog(groups []WorkspaceGroup) ([]byte, error) {
 	return renderCatalogPage(CatalogPage{Groups: groups})
 }
 
+func RenderRevisePage() ([]byte, error) {
+	t, err := templates()
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	if err := t.ExecuteTemplate(&buf, "revise.html", nil); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
 func renderCatalogPage(page CatalogPage) ([]byte, error) {
 	t, err := templates()
 	if err != nil {

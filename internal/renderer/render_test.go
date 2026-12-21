@@ -355,6 +355,9 @@ func TestGroupedCatalogShowsWorkspacePanel(t *testing.T) {
 			t.Fatalf("grouped catalog missing %q", want)
 		}
 	}
+	if !strings.Contains(text, `href="/revise"`) {
+		t.Fatalf("grouped catalog missing revise page link")
+	}
 }
 
 func TestEnsurePromptPanel(t *testing.T) {
@@ -456,5 +459,42 @@ func TestStatusVisibleOnCatalog(t *testing.T) {
 	}
 	if !strings.Contains(text, "missing x-opencode-session") {
 		t.Fatalf("missing error text: %s", text)
+	}
+}
+
+func TestEmptyWorkspaceHasNoCatalogReviseBox(t *testing.T) {
+	html, err := RenderGroupedCatalog([]WorkspaceGroup{{
+		ID:       "abc123",
+		Name:     "alpha",
+		Path:     "/tmp/alpha",
+		Articles: []Article{},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(html)
+	if strings.Contains(text, "First prompt") || strings.Contains(text, `id="next-prompt"`) {
+		t.Fatalf("empty workspace still shows catalog revise box: %s", text)
+	}
+	if !strings.Contains(text, `href="/revise"`) {
+		t.Fatal("catalog missing revise page link")
+	}
+}
+
+func TestRenderRevisePage(t *testing.T) {
+	html, err := RenderRevisePage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(html)
+	for _, want := range []string{"Revise", `id="revise-draft"`, `id="revise-run"`, "only revises the text"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("revise page missing %q", want)
+		}
+	}
+	for _, avoid := range []string{"article_id", "revise-article", `id="prompt-chat"`, "First prompt"} {
+		if strings.Contains(text, avoid) {
+			t.Fatalf("revise page should not mention %q", avoid)
+		}
 	}
 }

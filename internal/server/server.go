@@ -157,6 +157,10 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		s.handleSettings(w, r)
 		return
 	}
+	if r.URL.Path == "/revise" {
+		s.handleStandaloneRevise(w, r)
+		return
+	}
 	if r.URL.Path == "/delete" {
 		s.handleDelete(w, r)
 		return
@@ -575,6 +579,72 @@ func (s *Server) handleRevisePrompt(w http.ResponseWriter, r *http.Request, dir 
 	})
 }
 
+func (s *Server) handleStandaloneRevise(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+		html, err := renderer.RenderRevisePage()
+		if err != nil {
+			http.Error(w, "revise page unavailable", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(html)
+	case http.MethodPost:
+		s.mu.RLock()
+		reviser := s.reviser
+		timeout := 120 * time.Second
+		if s.cfg != nil {
+			timeout = s.cfg.Get().Timeout
+		}
+		s.mu.RUnlock()
+		if reviser == nil {
+			http.Error(w, "secondary model unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 40<<10)
+		var payload struct {
+			Prompt string `json:"prompt"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			http.Error(w, "could not read prompt", http.StatusBadRequest)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
+		defer cancel()
+		revised, err := reviser.CompleteText(ctx, prompts.ReviseSystem(), prompts.ReviseStandaloneUser(payload.Prompt))
+		if err != nil {
+			log.Printf("standalone revise failed: %v", err)
+			http.Error(w, "could not revise prompt", http.StatusBadGateway)
+			return
+		}
+		revised = cleanRevisedPrompt(revised)
+		if !staysWithDraft(payload.Prompt, revised) {
+			retry, retryErr := reviser.CompleteText(ctx, prompts.ReviseSystem(), prompts.ReviseStandaloneRetryUser(payload.Prompt))
+			if retryErr != nil {
+				log.Printf("standalone revise retry failed: %v", retryErr)
+				revised = strings.TrimSpace(payload.Prompt)
+			} else {
+				revised = cleanRevisedPrompt(retry)
+				if !staysWithDraft(payload.Prompt, revised) {
+					revised = strings.TrimSpace(payload.Prompt)
+				}
+			}
+		}
+		if revised == "" {
+			http.Error(w, "secondary model returned an empty prompt", http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"original": payload.Prompt,
+			"revised":  revised,
+			"prompt":   revised,
+		})
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
 func fillArticleContext(dir, articleID, title, article string) (string, string) {
 	title = strings.TrimSpace(title)
 	article = strings.TrimSpace(article)
@@ -797,7 +867,10 @@ func waitingPage() string {
 <body>
   <nav class="container-fluid">
     <ul><li><strong class="brand">Spinloop</strong></li></ul>
-    <ul><li><a href="/settings">Settings</a></li></ul>
+    <ul>
+      <li><a href="/revise">Revise</a></li>
+      <li><a href="/settings">Settings</a></li>
+    </ul>
   </nav>
   <main class="container">
     <article class="waiting-card">
@@ -833,7 +906,10 @@ var settingsTmpl = template.Must(template.New("settings").Parse(`<!DOCTYPE html>
 <body>
   <nav class="container-fluid">
     <ul><li><a href="/"><strong class="brand">Spinloop</strong></a></li></ul>
-    <ul><li><a href="/">Catalog</a></li></ul>
+    <ul>
+      <li><a href="/">Catalog</a></li>
+      <li><a href="/revise">Revise</a></li>
+    </ul>
   </nav>
   <main class="container settings-page">
     <header class="hero">

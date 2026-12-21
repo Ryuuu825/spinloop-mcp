@@ -311,6 +311,18 @@ main.article-page {
   font-size: .78rem;
 }
 
+main.revise-page {
+  max-width: 46rem;
+}
+
+.revise-panel {
+  position: static;
+}
+
+.revise-panel textarea {
+  min-height: 14rem;
+}
+
 .prompt-chat {
   display: grid;
   gap: .45rem;

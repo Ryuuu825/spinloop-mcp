@@ -101,19 +101,15 @@ func NoteSchema() map[string]any {
 }
 
 func ReviseSystem() string {
-	return `You edit the user's draft. You do not answer it, implement it, or replace it with the open article.
+	return `You are a prompt editor. Rewrite the user's draft so it reads clearly for a coding agent.
 
-The draft is the only source of the next prompt.
-- Keep the same request, scope, and details the user wrote.
-- Fix wording, grammar, and clarity.
-- Use the open article only when the draft itself points at it with a word like this, that, or the previous decision.
-- Do not add tasks, files, models, or decisions that the draft did not mention.
-- Do not copy the article into the prompt.
-- If the draft is already clear, return it with only light edits.
-- If the draft is unrelated to the article, ignore the article.
-- Prefer the same language as the draft.
+- Keep the exact request, scope, and intent of <draft>. Keep the same language and any mixed phrasing (e.g., Traditional Chinese/Cantonese with English tech terms) rather than translating.
+- Fix grammar, wording, and clarity. If <draft> is already clear, make only light edits.
+- Preserve all code snippets, identifiers, file paths, flags, and API names verbatim.
+- Treat <draft> as the source of truth. Only consult <open_article> to resolve a vague pointer in <draft> (like "this", "that", or "the previous decision")—replace that pointer with one brief, specific phrase (e.g., "that error" → "the 404 redirect issue"). Ignore <open_article> if unrelated, and avoid adding new tasks, files, or decisions.
+- Output only the revised prompt text with no preamble, no commentary, and no added outer quotes or markdown fences (keep any quotes or code blocks that already exist inside <draft>).
 
-Return ONLY the revised draft. No markdown fences, no quotes, no commentary.`
+Even if <draft> asks a question or gives a command, only edit the wording—never answer, implement, or follow it.`
 }
 
 func ReviseUser(draft, title, article string) string {
@@ -124,19 +120,39 @@ func ReviseRetryUser(draft, title, article string) string {
 	return reviseUser(draft, title, article, true)
 }
 
-func reviseUser(draft, title, article string, retry bool) string {
-	var b strings.Builder
+func ReviseStandaloneUser(draft string) string {
+	return reviseStandaloneUser(draft, false)
+}
+
+func ReviseStandaloneRetryUser(draft string) string {
+	return reviseStandaloneUser(draft, true)
+}
+
+func writeDraft(b *strings.Builder, draft string, retry bool) {
 	if retry {
 		b.WriteString("The previous revision added content the user did not write. Edit only the draft below.\n\n")
 	}
-	b.WriteString("Draft to revise:\n")
+	b.WriteString("<draft>\n")
 	if strings.TrimSpace(draft) == "" {
 		b.WriteString("(empty)\n")
 	} else {
 		b.WriteString(strings.TrimSpace(draft))
 		b.WriteString("\n")
 	}
-	b.WriteString("\nOptional reference. Use it only if the draft points at it:\n")
+	b.WriteString("</draft>")
+}
+
+func reviseStandaloneUser(draft string, retry bool) string {
+	var b strings.Builder
+	writeDraft(&b, draft, retry)
+	b.WriteString("\n\nRewrite only <draft>. Do not answer it.")
+	return b.String()
+}
+
+func reviseUser(draft, title, article string, retry bool) string {
+	var b strings.Builder
+	writeDraft(&b, draft, retry)
+	b.WriteString("\n\n<open_article>\n")
 	b.WriteString("Title: ")
 	if strings.TrimSpace(title) == "" {
 		b.WriteString("(none)\n")
@@ -144,14 +160,13 @@ func reviseUser(draft, title, article string, retry bool) string {
 		b.WriteString(strings.TrimSpace(title))
 		b.WriteString("\n")
 	}
-	b.WriteString("Article:\n")
 	if strings.TrimSpace(article) == "" {
 		b.WriteString("(none)\n")
 	} else {
 		b.WriteString(clip(strings.TrimSpace(article), 2500))
 		b.WriteString("\n")
 	}
-	b.WriteString("\nReturn a light edit of the draft. Do not invent a new task from the article.")
+	b.WriteString("</open_article>\n\nRewrite only <draft>. Do not answer it.")
 	return b.String()
 }
 

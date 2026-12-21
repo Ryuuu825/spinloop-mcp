@@ -56,6 +56,9 @@ func main() {
 	if err := application.startHTTP(); err != nil {
 		log.Printf("http server unavailable: %v", err)
 	}
+	if cwd, err := os.Getwd(); err == nil {
+		application.bindWorkspace(cwd)
+	}
 
 	if *testMode {
 		if err := application.runTest(*workspace); err != nil {
@@ -100,6 +103,28 @@ type reviseClient struct {
 
 func (c reviseClient) CompleteText(ctx context.Context, system, user string) (string, error) {
 	return c.CompleteRevise(ctx, system, user)
+}
+
+func (a *app) bindWorkspace(workspace string) {
+	workspace = strings.TrimSpace(workspace)
+	if workspace == "" {
+		return
+	}
+	abs, err := filepath.Abs(workspace)
+	if err != nil {
+		return
+	}
+	info, err := os.Stat(abs)
+	if err != nil || !info.IsDir() {
+		return
+	}
+	if err := a.archive.EnsureCatalog(abs); err != nil {
+		log.Printf("catalog init failed: %v", err)
+	}
+	if err := config.RegisterWorkspace(abs); err != nil {
+		log.Printf("workspace register failed: %v", err)
+	}
+	a.http.SetRoot(renderer.Dir(abs))
 }
 
 func (a *app) startHTTP() error {

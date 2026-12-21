@@ -632,3 +632,91 @@ func TestStartFallsBackWhenPortBusy(t *testing.T) {
 		t.Fatalf("expected fallback port, got %s", s.URL())
 	}
 }
+
+func TestCatalogLinksStandaloneRevisePage(t *testing.T) {
+	isolateRegistry(t)
+	workspace := t.TempDir()
+	archive := &renderer.Archive{}
+	html, err := renderer.RenderArticle("Latest note", "latest summary", `<p>Latest body.</p>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := archive.WriteToy(workspace, "article", "Latest note", "latest summary", html); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.RegisterWorkspace(workspace); err != nil {
+		t.Fatal(err)
+	}
+
+	s := New(nil)
+	s.SetArchive(archive)
+	s.SetRoot(renderer.Dir(workspace))
+	if err := s.Start(18332); err != nil {
+		t.Fatal(err)
+	}
+
+	catalog, err := http.Get(s.URL() + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer catalog.Body.Close()
+	catalogBody, _ := io.ReadAll(catalog.Body)
+	text := string(catalogBody)
+	if catalog.StatusCode != 200 || !strings.Contains(text, `href="/revise"`) || strings.Contains(text, `class="prompt-panel catalog-revise"`) {
+		t.Fatalf("catalog missing standalone revise link")
+	}
+
+	page, err := http.Get(s.URL() + "/revise")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer page.Body.Close()
+	pageBody, _ := io.ReadAll(page.Body)
+	if page.StatusCode != 200 || !strings.Contains(string(pageBody), `id="revise-draft"`) || strings.Contains(string(pageBody), "article_id") {
+		t.Fatalf("revise page status %d body %q", page.StatusCode, pageBody)
+	}
+}
+
+func TestStandaloneReviseDoesNotStoreSession(t *testing.T) {
+	isolateRegistry(t)
+	workspace := t.TempDir()
+	archive := &renderer.Archive{}
+	if err := archive.EnsureCatalog(workspace); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.RegisterWorkspace(workspace); err != nil {
+		t.Fatal(err)
+	}
+
+	reviser := &stubReviser{}
+	s := New(nil)
+	s.SetArchive(archive)
+	s.SetRoot(renderer.Dir(workspace))
+	s.SetReviser(reviser)
+	if err := s.Start(18432); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := http.Post(s.URL()+"/revise", "application/json", strings.NewReader(`{"prompt":"Make the next prompt panel send Revise to the secondary model."}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != 200 || !strings.Contains(string(body), "Make the next prompt panel send Revise to the secondary model.") {
+		t.Fatalf("revise status %d body %q", resp.StatusCode, body)
+	}
+	if strings.Contains(reviser.gotUser, "<open_article>") || strings.Contains(strings.ToLower(reviser.gotUser), "workspace") || strings.Contains(strings.ToLower(reviser.gotUser), "article") {
+		t.Fatalf("standalone revise sent extra context: %s", reviser.gotUser)
+	}
+	if _, err := os.Stat(filepath.Join(renderer.Dir(workspace), "revise")); !os.IsNotExist(err) {
+		t.Fatalf("standalone revise stored a session: %v", err)
+	}
+	saved, err := renderer.ReadNextPrompt(renderer.Dir(workspace))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved != "" {
+		t.Fatalf("standalone revise wrote next-prompt.txt: %q", saved)
+	}
+}
