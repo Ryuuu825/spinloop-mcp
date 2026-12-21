@@ -72,6 +72,8 @@ func (c *Client) Model() string { return c.cfg.Get().ExplainModel }
 
 func (c *Client) ReviseModel() string { return c.cfg.Get().ReviseModel }
 
+func (c *Client) EmbedModel() string { return c.cfg.Get().EmbedModel }
+
 func (c *Client) CompleteText(ctx context.Context, system, user string) (string, error) {
 	return c.completeText(ctx, system, user, c.cfg.Get().ExplainModel)
 }

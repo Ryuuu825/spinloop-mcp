@@ -94,6 +94,7 @@ func newApp() *app {
 	}
 	application.http.SetArchive(application.archive)
 	application.http.SetReviser(reviseClient{application.llm})
+	application.http.SetEmbedder(application.llm)
 	return application
 }
 
@@ -314,6 +315,7 @@ func (a *app) generate(workspace, title, summary string, files []string) {
 		a.failGenerate(workspace, title, "write", err)
 		return
 	}
+	go a.http.IndexArticle(workspace, article)
 	log.Printf("wrote %s", article.Filename)
 }
 

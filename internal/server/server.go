@@ -37,12 +37,13 @@ type promptReviser interface {
 }
 
 type Server struct {
-	mu      sync.RWMutex
-	root    string
-	url     string
-	cfg     settingsStore
-	archive *renderer.Archive
-	reviser promptReviser
+	mu       sync.RWMutex
+	root     string
+	url      string
+	cfg      settingsStore
+	archive  *renderer.Archive
+	reviser  promptReviser
+	embedder noteEmbedder
 }
 
 type settingsPage struct {
@@ -55,6 +56,7 @@ type settingsPage struct {
 	Model        string
 	ExplainModel string
 	ReviseModel  string
+	EmbedModel   string
 	Timeout      int
 	Port         int
 	CFID         string
@@ -212,6 +214,10 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/manifest.json" {
 		s.writeManifest(w, groups)
+		return
+	}
+	if r.URL.Path == "/search" {
+		s.handleSearch(w, r)
 		return
 	}
 
@@ -781,6 +787,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			next.ExplainModel = r.FormValue("model")
 		}
 		next.ReviseModel = r.FormValue("revise_model")
+		next.EmbedModel = r.FormValue("embed_model")
 		next.Model = next.ExplainModel
 		if n, err := strconv.Atoi(strings.TrimSpace(r.FormValue("timeout"))); err == nil && n > 0 {
 			next.Timeout = time.Duration(n) * time.Second
@@ -823,6 +830,7 @@ func (s *Server) settingsFromStore() settingsPage {
 		Model:        vals.ExplainModel,
 		ExplainModel: vals.ExplainModel,
 		ReviseModel:  vals.ReviseModel,
+		EmbedModel:   vals.EmbedModel,
 		Timeout:      vals.TimeoutSeconds(),
 		Port:         vals.Port,
 		CFID:         vals.CFID,
@@ -937,6 +945,12 @@ var settingsTmpl = template.Must(template.New("settings").Parse(`<!DOCTYPE html>
             <input name="revise_model" value="{{.ReviseModel}}" required autocomplete="off">
             <small>Rewrites the next prompt.</small>
           </label>
+          <label>Embed model
+            <input name="embed_model" value="{{.EmbedModel}}" required autocomplete="off">
+            <small>Catalog search.</small>
+          </label>
+        </div>
+        <div class="settings-grid">
           <label>API key
             <input name="api_key" type="password" placeholder="{{if .APIKey}}Leave blank to keep the saved key{{else}}Optional{{end}}" autocomplete="off">
           </label>

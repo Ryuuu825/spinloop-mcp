@@ -12,11 +12,12 @@ import (
 )
 
 const (
-	DefaultBaseURL = "http://localhost:11434/v1"
-	DefaultAPIKey  = "local"
-	DefaultModel   = "qwen4-35b-a3b"
-	DefaultTimeout = 120
-	DefaultPort    = 7432
+	DefaultBaseURL    = "http://localhost:11434/v1"
+	DefaultAPIKey     = "local"
+	DefaultModel      = "qwen4-35b-a3b"
+	DefaultEmbedModel = "qwen3-embedding-8b"
+	DefaultTimeout    = 120
+	DefaultPort       = 7432
 )
 
 var fileKeys = []string{
@@ -25,6 +26,7 @@ var fileKeys = []string{
 	"SPINLOOP_MODEL",
 	"SPINLOOP_EXPLAIN_MODEL",
 	"SPINLOOP_REVISE_MODEL",
+	"SPINLOOP_EMBED_MODEL",
 	"SPINLOOP_TIMEOUT",
 	"SPINLOOP_PORT",
 	"CF_ACCESS_CLIENT_ID",
@@ -37,6 +39,7 @@ type Values struct {
 	Model        string
 	ExplainModel string
 	ReviseModel  string
+	EmbedModel   string
 	Timeout      time.Duration
 	Port         int
 	CFID         string
@@ -94,6 +97,9 @@ func (s *Store) Save(next Values) error {
 	if strings.TrimSpace(next.ReviseModel) == "" {
 		next.ReviseModel = next.ExplainModel
 	}
+	if strings.TrimSpace(next.EmbedModel) == "" {
+		next.EmbedModel = DefaultEmbedModel
+	}
 	if next.Timeout <= 0 {
 		next.Timeout = DefaultTimeout * time.Second
 	}
@@ -104,6 +110,7 @@ func (s *Store) Save(next Values) error {
 	next.APIKey = strings.TrimSpace(next.APIKey)
 	next.ExplainModel = strings.TrimSpace(next.ExplainModel)
 	next.ReviseModel = strings.TrimSpace(next.ReviseModel)
+	next.EmbedModel = strings.TrimSpace(next.EmbedModel)
 	next.Model = next.ExplainModel
 	next.CFID = strings.TrimSpace(next.CFID)
 	next.CFSecret = strings.TrimSpace(next.CFSecret)
@@ -118,6 +125,7 @@ func (s *Store) Save(next Values) error {
 		"SPINLOOP_MODEL=" + quote(next.Model),
 		"SPINLOOP_EXPLAIN_MODEL=" + quote(next.ExplainModel),
 		"SPINLOOP_REVISE_MODEL=" + quote(next.ReviseModel),
+		"SPINLOOP_EMBED_MODEL=" + quote(next.EmbedModel),
 		"SPINLOOP_TIMEOUT=" + strconv.Itoa(int(next.Timeout.Seconds())),
 		"SPINLOOP_PORT=" + strconv.Itoa(next.Port),
 		"CF_ACCESS_CLIENT_ID=" + quote(next.CFID),
@@ -215,12 +223,14 @@ func valuesFrom(fileVals map[string]string) Values {
 	model := get("SPINLOOP_MODEL", DefaultModel)
 	explain := get("SPINLOOP_EXPLAIN_MODEL", model)
 	revise := get("SPINLOOP_REVISE_MODEL", model)
+	embed := get("SPINLOOP_EMBED_MODEL", DefaultEmbedModel)
 	return Values{
 		BaseURL:      strings.TrimRight(get("SPINLOOP_BASE_URL", DefaultBaseURL), "/"),
 		APIKey:       get("SPINLOOP_API_KEY", DefaultAPIKey),
 		Model:        explain,
 		ExplainModel: explain,
 		ReviseModel:  revise,
+		EmbedModel:   embed,
 		Timeout:      time.Duration(timeout) * time.Second,
 		Port:         port,
 		CFID:         get("CF_ACCESS_CLIENT_ID", ""),

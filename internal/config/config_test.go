@@ -76,4 +76,7 @@ func TestSplitExplainAndReviseModels(t *testing.T) {
 	if got.ExplainModel != "claude-haiku-5-5" || got.ReviseModel != "deepseek-v4.1-flash" || got.Model != "claude-haiku-5-5" {
 		t.Fatalf("%+v", got)
 	}
+	if got.EmbedModel != "qwen3-embedding-8b" {
+		t.Fatalf("embed model %q", got.EmbedModel)
+	}
 }

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net"
 	"net/http"
@@ -183,6 +184,7 @@ func TestSettingsPageLayout(t *testing.T) {
 		`name="base_url"`,
 		`name="explain_model"`,
 		`name="revise_model"`,
+		`name="embed_model"`,
 		`name="api_key"`,
 		`name="cf_secret"`,
 		`Leave blank to keep the saved key`,
@@ -207,6 +209,7 @@ func (s *structStore) Get() config.Values {
 		Model:        "test-model",
 		ExplainModel: "test-model",
 		ReviseModel:  "revise-model",
+		EmbedModel:   "qwen3-embedding-8b",
 		Timeout:      120 * time.Second,
 		Port:         7432,
 	}
@@ -721,5 +724,71 @@ func TestStandaloneReviseDoesNotStoreSession(t *testing.T) {
 	}
 	if saved != "" {
 		t.Fatalf("standalone revise wrote next-prompt.txt: %q", saved)
+	}
+}
+
+type fakeEmbedder struct{}
+
+func (fakeEmbedder) EmbedModel() string { return "qwen3-embedding-8b" }
+
+func (fakeEmbedder) Embed(_ context.Context, inputs []string) ([][]float32, error) {
+	out := make([][]float32, len(inputs))
+	for i, input := range inputs {
+		text := strings.ToLower(input)
+		switch {
+		case strings.Contains(text, "redirect") || strings.Contains(text, "舊路徑") || strings.Contains(text, "301"):
+			out[i] = []float32{1, 0}
+		default:
+			out[i] = []float32{0, 1}
+		}
+	}
+	return out, nil
+}
+
+func TestCatalogSearchRanksEmbeddedNotes(t *testing.T) {
+	isolateRegistry(t)
+	workspace := t.TempDir()
+	archive := &renderer.Archive{}
+	html, err := renderer.RenderArticle("Keep old redirect", "Leave a 301.", `<p>舊路徑仲開到。</p>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := archive.WriteToy(workspace, "article", "Keep old redirect", "Leave a 301.", html); err != nil {
+		t.Fatal(err)
+	}
+	html, err = renderer.RenderArticle("Revise prompt", "Edit the draft.", `<p>Rewrite the next prompt.</p>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := archive.WriteToy(workspace, "article", "Revise prompt", "Edit the draft.", html); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.RegisterWorkspace(workspace); err != nil {
+		t.Fatal(err)
+	}
+
+	s := New(nil)
+	s.SetArchive(archive)
+	s.SetEmbedder(fakeEmbedder{})
+	if err := s.Start(18532); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := http.Get(s.URL() + "/search?q=" + url.QueryEscape("舊路徑"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var payload struct {
+		Hits []renderer.SearchHit `json:"hits"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != 200 || len(payload.Hits) == 0 || payload.Hits[0].Title != "Keep old redirect" {
+		t.Fatalf("search hits %#v status %d", payload.Hits, resp.StatusCode)
+	}
+	if _, err := os.Stat(filepath.Join(renderer.Dir(workspace), "embeddings.json")); err != nil {
+		t.Fatalf("missing embeddings index: %v", err)
 	}
 }

@@ -97,6 +97,27 @@ main.container {
   gap: .45rem;
 }
 
+.catalog-search {
+  display: grid;
+  gap: .2rem;
+  margin: 0 0 .35rem;
+}
+
+.catalog-search span {
+  font-size: .78rem;
+  color: var(--spin-muted);
+}
+
+.catalog-search input {
+  margin: 0;
+}
+
+.catalog-search-status {
+  min-height: 1.1rem;
+  margin: 0 0 .55rem;
+  font-size: .8rem;
+}
+
 .workspace-group {
   margin-bottom: .85rem;
   padding: .6rem .7rem .7rem;

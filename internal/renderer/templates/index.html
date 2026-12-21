@@ -19,6 +19,11 @@
       <h1>Session notes</h1>
       <p>Short explanation pages grouped by workspace. Open one and read while the main agent works.</p>
     </header>
+    <label class="catalog-search">
+      <span>Search notes</span>
+      <input id="catalog-search" type="search" placeholder="Title, file, or meaning" autocomplete="off">
+    </label>
+    <p id="catalog-search-status" class="muted catalog-search-status"></p>
     <div id="catalog-root">
     {{if .Groups}}
       {{range .Groups}}
@@ -129,6 +134,9 @@
   </main>
   <script>
     let lastManifest = "";
+    let lastGroups = [];
+    let searchTimer = 0;
+    let searchSeq = 0;
     function styleLabel(style) {
       return (!style || style === "article") ? "Explanation" : style;
     }
@@ -209,9 +217,71 @@
       card.append(top, link);
       return card;
     }
+    function currentQuery() {
+      const box = document.getElementById("catalog-search");
+      return box ? box.value.trim() : "";
+    }
+    function setSearchStatus(text) {
+      const mount = document.getElementById("catalog-search-status");
+      if (mount) mount.textContent = text || "";
+    }
+    function renderHits(hits) {
+      const root = document.getElementById("catalog-root");
+      if (!root) return;
+      root.replaceChildren();
+      if (!hits.length) {
+        const empty = document.createElement("article");
+        empty.className = "note-card";
+        empty.textContent = "No matching notes.";
+        root.append(empty);
+        return;
+      }
+      const list = document.createElement("div");
+      list.className = "catalog";
+      hits.forEach(function (hit) {
+        const card = noteCard(hit.workspace_id, hit);
+        const meta = card.querySelector(".meta");
+        if (meta && hit.workspace_name) {
+          const workspace = document.createElement("span");
+          workspace.textContent = hit.workspace_name;
+          meta.append(workspace);
+        }
+        list.append(card);
+      });
+      root.append(list);
+    }
+    async function runSearch() {
+      const query = currentQuery();
+      if (!query) {
+        setSearchStatus("");
+        renderGroups(lastGroups);
+        return;
+      }
+      const seq = ++searchSeq;
+      setSearchStatus("Searching…");
+      try {
+        const res = await fetch("/search?q=" + encodeURIComponent(query), { cache: "no-store" });
+        if (seq !== searchSeq) return;
+        if (!res.ok) {
+          setSearchStatus("Could not search notes.");
+          return;
+        }
+        const data = await res.json();
+        if (seq !== searchSeq) return;
+        if (data.error) {
+          setSearchStatus(data.error);
+        } else {
+          setSearchStatus((data.hits || []).length + " matching notes");
+        }
+        renderHits(data.hits || []);
+      } catch (_) {
+        if (seq === searchSeq) setSearchStatus("Could not search notes.");
+      }
+    }
     function renderGroups(groups) {
       const root = document.getElementById("catalog-root");
       if (!root) return;
+      if (currentQuery()) return;
       root.replaceChildren();
       if (!groups.length) {
         const empty = document.createElement("article");
@@ -268,8 +338,20 @@
         if (manifest === lastManifest) return;
         lastManifest = manifest;
         const data = JSON.parse(manifest);
-        renderGroups(Array.isArray(data) ? [{ id: "", name: "Workspace", path: "", articles: data, status: null }] : (data.workspaces || []));
+        lastGroups = Array.isArray(data) ? [{ id: "", name: "Workspace", path: "", articles: data, status: null }] : (data.workspaces || []);
+        if (currentQuery()) {
+          runSearch();
+          return;
+        }
+        renderGroups(lastGroups);
       } catch (_) {}
+    }
+    const searchBox = document.getElementById("catalog-search");
+    if (searchBox) {
+      searchBox.addEventListener("input", function () {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(runSearch, 250);
+      });
     }
     setInterval(refresh, 2000);
     refresh();

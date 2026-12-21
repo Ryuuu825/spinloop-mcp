@@ -359,6 +359,9 @@ func TestDoneStatusVisibleOnCatalog(t *testing.T) {
 	if !strings.Contains(text, `fetch("/manifest.json"`) {
 		t.Fatal("catalog should poll manifest.json")
 	}
+	if !strings.Contains(text, `id="catalog-search"`) || !strings.Contains(text, `/search?q=`) {
+		t.Fatal("catalog should search notes")
+	}
 }
 
 func TestInjectArticleStatus(t *testing.T) {
@@ -410,6 +413,9 @@ func TestGroupedCatalogShowsWorkspacePanel(t *testing.T) {
 	}
 	if !strings.Contains(text, `href="/revise"`) {
 		t.Fatalf("grouped catalog missing revise page link")
+	}
+	if !strings.Contains(text, `id="catalog-search"`) {
+		t.Fatal("grouped catalog missing search box")
 	}
 }
 
