@@ -90,6 +90,7 @@ func newApp() *app {
 		http:    server.New(cfg),
 	}
 	application.http.SetArchive(application.archive)
+	application.http.SetReviser(application.llm)
 	return application
 }
 

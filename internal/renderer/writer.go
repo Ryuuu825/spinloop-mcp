@@ -345,6 +345,52 @@ func WriteNextPrompt(dir, text string) error {
 	return atomicWrite(path, []byte(text))
 }
 
+func ArticleContext(dir, key string) (string, string, error) {
+	articles, err := loadManifest(dir)
+	if err != nil {
+		return "", "", err
+	}
+	article, ok := FindArticle(articles, key)
+	if !ok {
+		return "", "", fmt.Errorf("article not found")
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, article.Filename))
+	if err != nil {
+		return "", "", err
+	}
+	page := string(raw)
+	title := article.Title
+	if extracted := firstTagText(page, "h1"); extracted != "" {
+		title = extracted
+	}
+	body := page
+	if start := strings.Index(page, `<article class="explain">`); start >= 0 {
+		body = page[start:]
+		if end := strings.Index(body, "</article>"); end >= 0 {
+			body = body[:end]
+		}
+	}
+	return title, strings.TrimSpace(stripTags(body)), nil
+}
+
+func firstTagText(page, tag string) string {
+	open := "<" + tag
+	start := strings.Index(page, open)
+	if start < 0 {
+		return ""
+	}
+	gt := strings.Index(page[start:], ">")
+	if gt < 0 {
+		return ""
+	}
+	rest := page[start+gt+1:]
+	end := strings.Index(rest, "</"+tag+">")
+	if end < 0 {
+		return ""
+	}
+	return strings.TrimSpace(stripTags(rest[:end]))
+}
+
 func ReadCatalog(dir string) ([]Article, Status, error) {
 	articles, err := loadManifest(dir)
 	if err != nil {

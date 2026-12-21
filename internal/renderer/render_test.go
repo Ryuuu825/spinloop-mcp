@@ -365,7 +365,7 @@ func TestGroupedCatalogShowsWorkspacePanel(t *testing.T) {
 func TestEnsurePromptPanel(t *testing.T) {
 	old := `<html><body><main class="container"><div id="job-status"></div><header class="page-head"><h1>Old note</h1></header><article class="explain"><p>Hi</p></article></main></body></html>`
 	got := EnsurePromptPanel(old)
-	for _, want := range []string{`class="container article-page"`, `class="article-layout"`, `id="next-prompt"`, "Next prompt"} {
+	for _, want := range []string{`class="container article-page"`, `class="article-layout"`, `id="next-prompt"`, `id="prompt-revise"`, "reviseNextPrompt", "Next prompt"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("prompt panel missing %q: %s", want, got)
 		}

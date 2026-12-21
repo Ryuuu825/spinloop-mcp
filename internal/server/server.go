@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"spinloop-mcp/internal/config"
+	"spinloop-mcp/internal/prompts"
 	"spinloop-mcp/internal/renderer"
 	"spinloop-mcp/internal/ui"
 )
@@ -30,12 +32,17 @@ type settingsStore interface {
 	Save(config.Values) error
 }
 
+type promptReviser interface {
+	CompleteText(ctx context.Context, system, user string) (string, error)
+}
+
 type Server struct {
 	mu      sync.RWMutex
 	root    string
 	url     string
 	cfg     settingsStore
 	archive *renderer.Archive
+	reviser promptReviser
 }
 
 type settingsPage struct {
@@ -66,6 +73,12 @@ func (s *Server) SetRoot(dir string) {
 func (s *Server) SetArchive(archive *renderer.Archive) {
 	s.mu.Lock()
 	s.archive = archive
+	s.mu.Unlock()
+}
+
+func (s *Server) SetReviser(reviser promptReviser) {
+	s.mu.Lock()
+	s.reviser = reviser
 	s.mu.Unlock()
 }
 
@@ -150,12 +163,20 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		s.handleNextPrompt(w, r, s.rootDir())
 		return
 	}
+	if r.URL.Path == "/next-prompt/revise" {
+		s.handleRevisePrompt(w, r, s.rootDir())
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, "/w/") {
 		rest := strings.TrimPrefix(r.URL.Path, "/w/")
-		if id, name, ok := strings.Cut(rest, "/"); ok && name == "next-prompt" {
+		if id, name, ok := strings.Cut(rest, "/"); ok && (name == "next-prompt" || name == "next-prompt/revise") {
 			dir, found := s.workspaceDir(id)
 			if !found {
 				http.NotFound(w, r)
+				return
+			}
+			if name == "next-prompt/revise" {
+				s.handleRevisePrompt(w, r, dir)
 				return
 			}
 			s.handleNextPrompt(w, r, dir)
@@ -456,6 +477,97 @@ func (s *Server) handleNextPrompt(w http.ResponseWriter, r *http.Request, dir st
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+func (s *Server) handleRevisePrompt(w http.ResponseWriter, r *http.Request, dir string) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if dir == "" {
+		http.Error(w, "catalog unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	s.mu.RLock()
+	reviser := s.reviser
+	timeout := 120 * time.Second
+	if s.cfg != nil {
+		timeout = s.cfg.Get().Timeout
+	}
+	s.mu.RUnlock()
+	if reviser == nil {
+		http.Error(w, "secondary model unavailable", http.StatusServiceUnavailable)
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, 40<<10)
+	var payload struct {
+		Prompt    string `json:"prompt"`
+		Title     string `json:"title"`
+		Article   string `json:"article"`
+		ArticleID string `json:"article_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		http.Error(w, "could not read prompt", http.StatusBadRequest)
+		return
+	}
+	title, article := fillArticleContext(dir, payload.ArticleID, payload.Title, payload.Article)
+
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
+	defer cancel()
+	revised, err := reviser.CompleteText(ctx, prompts.ReviseSystem(), prompts.ReviseUser(payload.Prompt, title, article))
+	if err != nil {
+		log.Printf("prompt revise failed: %v", err)
+		http.Error(w, "could not revise prompt", http.StatusBadGateway)
+		return
+	}
+	revised = cleanRevisedPrompt(revised)
+	if revised == "" {
+		http.Error(w, "secondary model returned an empty prompt", http.StatusBadGateway)
+		return
+	}
+	if err := renderer.WriteNextPrompt(dir, revised); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(map[string]string{"prompt": revised})
+}
+
+func fillArticleContext(dir, articleID, title, article string) (string, string) {
+	title = strings.TrimSpace(title)
+	article = strings.TrimSpace(article)
+	if title != "" && article != "" {
+		return title, article
+	}
+	if strings.TrimSpace(articleID) == "" {
+		return title, article
+	}
+	gotTitle, gotArticle, err := renderer.ArticleContext(dir, articleID)
+	if err != nil {
+		return title, article
+	}
+	if title == "" {
+		title = gotTitle
+	}
+	if article == "" {
+		article = gotArticle
+	}
+	return title, article
+}
+
+func cleanRevisedPrompt(text string) string {
+	text = strings.TrimSpace(text)
+	if strings.HasPrefix(text, "```") {
+		text = strings.TrimPrefix(text, "```")
+		if i := strings.IndexByte(text, '\n'); i >= 0 {
+			text = text[i+1:]
+		}
+		if i := strings.LastIndex(text, "```"); i >= 0 {
+			text = text[:i]
+		}
+	}
+	return strings.TrimSpace(text)
 }
 
 func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {

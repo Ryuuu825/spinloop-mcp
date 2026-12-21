@@ -5,13 +5,14 @@ import "strings"
 const promptPanelHTML = `<aside class="prompt-panel">
       <header class="prompt-head">
         <h2>Next prompt</h2>
-        <p>Write the prompt for the next primary chat.</p>
+        <p>Secondary model revises the draft with this article as context.</p>
       </header>
-      <textarea id="next-prompt" rows="10" placeholder="Write the next prompt here."></textarea>
+      <textarea id="next-prompt" rows="10" placeholder="Write a draft. Revise sends it to the secondary LLM."></textarea>
       <div class="prompt-actions">
         <span id="prompt-status" class="muted"></span>
         <button type="button" id="prompt-copy" class="secondary outline">Copy</button>
         <button type="button" id="prompt-save" class="secondary outline">Save</button>
+        <button type="button" id="prompt-revise">Revise</button>
       </div>
     </aside>`
 
@@ -50,6 +51,42 @@ const promptPanelScript = `<script>
         setPromptStatus("Could not save");
       }
     }
+    function articleContext() {
+      const title = document.querySelector(".page-head h1");
+      const article = document.querySelector("article.explain");
+      const parts = location.pathname.split("/").filter(Boolean);
+      return {
+        title: title ? title.textContent.trim() : "",
+        article: article ? article.innerText.trim() : "",
+        article_id: (parts[parts.length - 1] || "").replace(/\.html$/, "")
+      };
+    }
+    async function reviseNextPrompt() {
+      const box = document.getElementById("next-prompt");
+      const button = document.getElementById("prompt-revise");
+      if (!box) return;
+      setPromptStatus("Revising…");
+      if (button) button.disabled = true;
+      try {
+        const ctx = articleContext();
+        const res = await fetch(nextPromptURL() + "/revise", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt: box.value, title: ctx.title, article: ctx.article, article_id: ctx.article_id })
+        });
+        if (!res.ok) {
+          setPromptStatus("Could not revise");
+          return;
+        }
+        const data = await res.json();
+        box.value = data.prompt || "";
+        setPromptStatus("Revised");
+      } catch (_) {
+        setPromptStatus("Could not revise");
+      } finally {
+        if (button) button.disabled = false;
+      }
+    }
     async function copyNextPrompt() {
       const box = document.getElementById("next-prompt");
       try {
@@ -63,8 +100,10 @@ const promptPanelScript = `<script>
     const promptBox = document.getElementById("next-prompt");
     const promptSave = document.getElementById("prompt-save");
     const promptCopy = document.getElementById("prompt-copy");
+    const promptRevise = document.getElementById("prompt-revise");
     if (promptSave) promptSave.addEventListener("click", saveNextPrompt);
     if (promptCopy) promptCopy.addEventListener("click", copyNextPrompt);
+    if (promptRevise) promptRevise.addEventListener("click", reviseNextPrompt);
     if (promptBox) {
       let timer = 0;
       promptBox.addEventListener("input", function () {

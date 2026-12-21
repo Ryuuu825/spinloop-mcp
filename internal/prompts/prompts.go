@@ -72,6 +72,43 @@ func RetryUser(title, summary, files, previous string) string {
 	return fmt.Sprintf("%s\n\nThe previous reply was not a usable HTML fragment:\n%s\n\nReturn only a short Traditional Chinese HTML fragment this time.", User(title, summary, files), clip(previous, 400))
 }
 
+func ReviseSystem() string {
+	return `You rewrite a draft into the next prompt for a primary coding LLM.
+
+Keep the user's intent. Write a direct instruction the primary agent can follow.
+Use the open article only to understand context. Do not paste the article into the prompt.
+Do not add extra tasks, checklists, or Spinloop internals unless the draft asks for them.
+Keep it short. Prefer the same language as the draft.
+Return ONLY the revised prompt text. No markdown fences, no quotes, no commentary.`
+}
+
+func ReviseUser(draft, title, article string) string {
+	var b strings.Builder
+	b.WriteString("Draft prompt:\n")
+	if strings.TrimSpace(draft) == "" {
+		b.WriteString("(empty)\n")
+	} else {
+		b.WriteString(strings.TrimSpace(draft))
+		b.WriteString("\n")
+	}
+	b.WriteString("\nOpen article title: ")
+	if strings.TrimSpace(title) == "" {
+		b.WriteString("(missing)\n")
+	} else {
+		b.WriteString(strings.TrimSpace(title))
+		b.WriteString("\n")
+	}
+	b.WriteString("\nOpen article context:\n")
+	if strings.TrimSpace(article) == "" {
+		b.WriteString("(missing)\n")
+	} else {
+		b.WriteString(clip(strings.TrimSpace(article), 2500))
+		b.WriteString("\n")
+	}
+	b.WriteString("\nRevise the draft into the next prompt for the primary LLM.")
+	return b.String()
+}
+
 func clip(s string, n int) string {
 	s = strings.TrimSpace(s)
 	if len(s) <= n {

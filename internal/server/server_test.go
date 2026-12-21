@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"io"
 	"net"
 	"net/http"
@@ -401,6 +402,73 @@ func TestNextPromptSaveAndLoad(t *testing.T) {
 	}
 	if saved != "Revise the catalog copy." {
 		t.Fatalf("saved prompt %q", saved)
+	}
+}
+
+type stubReviser struct {
+	gotSystem string
+	gotUser   string
+}
+
+func (s *stubReviser) CompleteText(ctx context.Context, system, user string) (string, error) {
+	s.gotSystem = system
+	s.gotUser = user
+	return "Make the next prompt panel send Revise to the secondary model.", nil
+}
+
+func TestReviseNextPromptUsesSecondaryModel(t *testing.T) {
+	isolateRegistry(t)
+	workspace := t.TempDir()
+	archive := &renderer.Archive{}
+	html, err := renderer.RenderArticle("Token refresh", "sample summary", `<p>Keep this note.</p>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := archive.WriteToy(workspace, "article", "Token refresh", "sample summary", html); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.RegisterWorkspace(workspace); err != nil {
+		t.Fatal(err)
+	}
+	id := config.WorkspaceID(workspace)
+	reviser := &stubReviser{}
+
+	s := New(nil)
+	s.SetArchive(archive)
+	s.SetReviser(reviser)
+	s.SetRoot(renderer.Dir(workspace))
+	if err := s.Start(18332); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := http.Post(s.URL()+"/w/"+id+"/next-prompt/revise", "application/json", strings.NewReader(`{"prompt":"revise this textarea","title":"Token refresh","article":"Keep this note."}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != 200 || !strings.Contains(string(body), "secondary model") {
+		t.Fatalf("revise status %d body %q", resp.StatusCode, body)
+	}
+	if !strings.Contains(reviser.gotUser, "revise this textarea") || !strings.Contains(reviser.gotUser, "Token refresh") || !strings.Contains(reviser.gotUser, "Keep this note.") {
+		t.Fatalf("reviser missing draft context: %q", reviser.gotUser)
+	}
+
+	reviser.gotUser = ""
+	articles, _, err := renderer.ReadCatalog(renderer.Dir(workspace))
+	if err != nil || len(articles) == 0 {
+		t.Fatal("missing article")
+	}
+	fallback, err := http.Post(s.URL()+"/w/"+id+"/next-prompt/revise", "application/json", strings.NewReader(`{"prompt":"revise again","article_id":"`+articles[0].ID+`"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fallback.Body.Close()
+	if fallback.StatusCode != 200 {
+		t.Fatalf("fallback revise status %d", fallback.StatusCode)
+	}
+	if !strings.Contains(reviser.gotUser, "Token refresh") || !strings.Contains(reviser.gotUser, "Keep this note.") {
+		t.Fatalf("server did not fill article context: %q", reviser.gotUser)
 	}
 }
 
