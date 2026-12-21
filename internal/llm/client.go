@@ -40,10 +40,12 @@ type jsonObjectFormat struct {
 type chatRequest struct {
 	Model           string    `json:"model"`
 	Messages        []Message `json:"messages"`
-	Temperature     float64   `json:"temperature"`
+	Temperature     *float64  `json:"temperature,omitempty"`
 	ReasoningEffort string    `json:"reasoning_effort,omitempty"`
 	ResponseFormat  any       `json:"response_format,omitempty"`
 }
+
+var defaultTemperature = 0.4
 
 type chatResponse struct {
 	Choices []struct {
@@ -66,16 +68,26 @@ func New(cfg *config.Store) *Client {
 	}
 }
 
-func (c *Client) Model() string { return c.cfg.Get().Model }
+func (c *Client) Model() string { return c.cfg.Get().ExplainModel }
+
+func (c *Client) ReviseModel() string { return c.cfg.Get().ReviseModel }
 
 func (c *Client) CompleteText(ctx context.Context, system, user string) (string, error) {
+	return c.completeText(ctx, system, user, c.cfg.Get().ExplainModel)
+}
+
+func (c *Client) CompleteRevise(ctx context.Context, system, user string) (string, error) {
+	return c.completeText(ctx, system, user, c.cfg.Get().ReviseModel)
+}
+
+func (c *Client) completeText(ctx context.Context, system, user, model string) (string, error) {
 	messages := []Message{
 		{Role: "system", Content: system},
 		{Role: "user", Content: user},
 	}
 	attempts := []chatRequest{
-		c.request(messages, "low", nil),
-		c.request(messages, "", nil),
+		c.request(model, messages, "low", nil),
+		c.request(model, messages, "", nil),
 	}
 
 	var lastErr error
@@ -86,6 +98,12 @@ func (c *Client) CompleteText(ctx context.Context, system, user string) (string,
 		text, err := c.do(ctx, req)
 		if err == nil {
 			return text, nil
+		}
+		if text, retryErr, ok := c.retryWithoutTemperature(ctx, req, err); ok {
+			if retryErr == nil {
+				return text, nil
+			}
+			err = retryErr
 		}
 		lastErr = err
 		if ctx.Err() != nil {
@@ -104,13 +122,14 @@ func (c *Client) CompleteJSON(ctx context.Context, system, user, schemaName stri
 		{Role: "user", Content: user},
 	}
 
+	model := c.cfg.Get().ExplainModel
 	attempts := []chatRequest{
-		c.request(messages, "low", schemaFormat(schemaName, schema)),
-		c.request(messages, "", schemaFormat(schemaName, schema)),
-		c.request(messages, "low", jsonObjectFormat{Type: "json_object"}),
-		c.request(messages, "", jsonObjectFormat{Type: "json_object"}),
-		c.request(messages, "low", nil),
-		c.request(messages, "", nil),
+		c.request(model, messages, "low", schemaFormat(schemaName, schema)),
+		c.request(model, messages, "", schemaFormat(schemaName, schema)),
+		c.request(model, messages, "low", jsonObjectFormat{Type: "json_object"}),
+		c.request(model, messages, "", jsonObjectFormat{Type: "json_object"}),
+		c.request(model, messages, "low", nil),
+		c.request(model, messages, "", nil),
 	}
 
 	var lastErr error
@@ -121,6 +140,12 @@ func (c *Client) CompleteJSON(ctx context.Context, system, user, schemaName stri
 		text, err := c.do(ctx, req)
 		if err == nil {
 			return text, nil
+		}
+		if text, retryErr, ok := c.retryWithoutTemperature(ctx, req, err); ok {
+			if retryErr == nil {
+				return text, nil
+			}
+			err = retryErr
 		}
 		lastErr = err
 		if ctx.Err() != nil {
@@ -133,14 +158,32 @@ func (c *Client) CompleteJSON(ctx context.Context, system, user, schemaName stri
 	return "", lastErr
 }
 
-func (c *Client) request(messages []Message, effort string, format any) chatRequest {
-	return chatRequest{
-		Model:           c.cfg.Get().Model,
+func (c *Client) retryWithoutTemperature(ctx context.Context, req chatRequest, err error) (string, error, bool) {
+	if req.Temperature == nil || err == nil || !strings.Contains(strings.ToLower(err.Error()), "temperature") {
+		return "", err, false
+	}
+	req.Temperature = nil
+	text, retryErr := c.do(ctx, req)
+	return text, retryErr, true
+}
+
+func (c *Client) request(model string, messages []Message, effort string, format any) chatRequest {
+	req := chatRequest{
+		Model:           model,
 		Messages:        messages,
-		Temperature:     0.4,
 		ReasoningEffort: effort,
 		ResponseFormat:  format,
 	}
+	if !omitTemperature(model) {
+		temp := defaultTemperature
+		req.Temperature = &temp
+	}
+	return req
+}
+
+func omitTemperature(model string) bool {
+	name := strings.ToLower(strings.TrimSpace(model))
+	return strings.Contains(name, "claude-haiku") || strings.Contains(name, "haiku-5")
 }
 
 func (c *Client) do(ctx context.Context, payload chatRequest) (string, error) {
@@ -244,6 +287,7 @@ func retryable(err error) bool {
 		"response_format",
 		"json_schema",
 		"json_object",
+		"temperature",
 		"unknown field",
 		"unrecognized",
 		"not supported",

@@ -90,8 +90,16 @@ func newApp() *app {
 		http:    server.New(cfg),
 	}
 	application.http.SetArchive(application.archive)
-	application.http.SetReviser(application.llm)
+	application.http.SetReviser(reviseClient{application.llm})
 	return application
+}
+
+type reviseClient struct {
+	*llm.Client
+}
+
+func (c reviseClient) CompleteText(ctx context.Context, system, user string) (string, error) {
+	return c.CompleteRevise(ctx, system, user)
 }
 
 func (a *app) startHTTP() error {
@@ -241,7 +249,7 @@ func (a *app) runTest(workspace string) error {
 	title := "Token refresh"
 	summary := "Read the session cookie, reject expired access tokens, call the refresh endpoint, rotate the refresh token, and write a new HttpOnly cookie. If refresh fails, return 401."
 
-	log.Printf("test render using model %s", a.llm.Model())
+	log.Printf("test render using explain model %s", a.llm.Model())
 	before, _ := filepath.Glob(filepath.Join(renderer.Dir(workspace), "*.html"))
 	a.generate(workspace, title, summary, nil)
 
@@ -255,7 +263,7 @@ func (a *app) runTest(workspace string) error {
 
 	after, _ := filepath.Glob(filepath.Join(renderer.Dir(workspace), "*.html"))
 	if len(after) <= len(before) {
-		return fmt.Errorf("sample explanation was not written; check SPINLOOP_BASE_URL and SPINLOOP_MODEL")
+		return fmt.Errorf("sample explanation was not written; check SPINLOOP_BASE_URL and SPINLOOP_EXPLAIN_MODEL")
 	}
 
 	log.Printf("catalog: %s", catalogURL(a.http))

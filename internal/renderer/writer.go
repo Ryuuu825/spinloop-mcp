@@ -122,6 +122,9 @@ func (a *Archive) DeleteFromDir(dir, filename string) error {
 	if err := os.Remove(filepath.Join(dir, target.Filename)); err != nil && !os.IsNotExist(err) {
 		return err
 	}
+	if err := removePromptSession(dir, target.ID); err != nil {
+		return err
+	}
 
 	kept := make([]Article, 0, len(articles))
 	for _, article := range articles {
@@ -350,46 +353,95 @@ type PromptTurn struct {
 	Revised  string `json:"revised"`
 }
 
-const nextPromptChatFile = "next-prompt-chat.json"
-
-func ReadPromptChat(dir string) ([]PromptTurn, error) {
-	raw, err := os.ReadFile(filepath.Join(dir, nextPromptChatFile))
-	if err != nil {
-		if os.IsNotExist(err) {
-			return []PromptTurn{}, nil
-		}
-		return nil, err
-	}
-	var turns []PromptTurn
-	if err := json.Unmarshal(raw, &turns); err != nil {
-		return []PromptTurn{}, nil
-	}
-	if turns == nil {
-		return []PromptTurn{}, nil
-	}
-	return turns, nil
+type PromptSession struct {
+	Prompt string       `json:"prompt"`
+	Chat   []PromptTurn `json:"chat"`
 }
 
-func AppendPromptChat(dir string, turn PromptTurn) ([]PromptTurn, error) {
-	turns, err := ReadPromptChat(dir)
+const promptSessionDir = "revise"
+
+func ReadPromptSession(dir, articleID string) (PromptSession, error) {
+	empty := PromptSession{Chat: []PromptTurn{}}
+	if !ValidArticleID(articleID) {
+		return empty, nil
+	}
+	raw, err := os.ReadFile(promptSessionPath(dir, articleID))
 	if err != nil {
-		return nil, err
+		if os.IsNotExist(err) {
+			return empty, nil
+		}
+		return empty, err
 	}
-	turns = append(turns, turn)
-	if len(turns) > 20 {
-		turns = turns[len(turns)-20:]
+	var session PromptSession
+	if err := json.Unmarshal(raw, &session); err != nil {
+		return empty, nil
 	}
-	raw, err := json.MarshalIndent(turns, "", "  ")
+	if session.Chat == nil {
+		session.Chat = []PromptTurn{}
+	}
+	return session, nil
+}
+
+func WritePromptSession(dir, articleID, prompt string) (PromptSession, error) {
+	session, err := ReadPromptSession(dir, articleID)
 	if err != nil {
-		return nil, err
+		return PromptSession{Chat: []PromptTurn{}}, err
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, err
+	if !ValidArticleID(articleID) {
+		return session, fmt.Errorf("invalid article id")
 	}
-	if err := atomicWrite(filepath.Join(dir, nextPromptChatFile), raw); err != nil {
-		return nil, err
+	session.Prompt = prompt
+	if err := writePromptSession(dir, articleID, session); err != nil {
+		return session, err
 	}
-	return turns, nil
+	return session, nil
+}
+
+func AppendPromptSession(dir, articleID, prompt string, turn PromptTurn) (PromptSession, error) {
+	session, err := ReadPromptSession(dir, articleID)
+	if err != nil {
+		return PromptSession{Chat: []PromptTurn{}}, err
+	}
+	if !ValidArticleID(articleID) {
+		return session, fmt.Errorf("invalid article id")
+	}
+	session.Prompt = prompt
+	session.Chat = append(session.Chat, turn)
+	if len(session.Chat) > 20 {
+		session.Chat = session.Chat[len(session.Chat)-20:]
+	}
+	if err := writePromptSession(dir, articleID, session); err != nil {
+		return session, err
+	}
+	return session, nil
+}
+
+func writePromptSession(dir, articleID string, session PromptSession) error {
+	if session.Chat == nil {
+		session.Chat = []PromptTurn{}
+	}
+	raw, err := json.MarshalIndent(session, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(dir, promptSessionDir), 0o755); err != nil {
+		return err
+	}
+	return atomicWrite(promptSessionPath(dir, articleID), raw)
+}
+
+func promptSessionPath(dir, articleID string) string {
+	return filepath.Join(dir, promptSessionDir, articleID+".json")
+}
+
+func removePromptSession(dir, articleID string) error {
+	if !ValidArticleID(articleID) {
+		return nil
+	}
+	if err := os.Remove(promptSessionPath(dir, articleID)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
 }
 
 func ArticleContext(dir, key string) (string, string, error) {

@@ -73,39 +73,57 @@ func RetryUser(title, summary, files, previous string) string {
 }
 
 func ReviseSystem() string {
-	return `You rewrite a draft into the next prompt for a primary coding LLM.
+	return `You edit the user's draft. You do not answer it, implement it, or replace it with the open article.
 
-Keep the user's intent. Write a direct instruction the primary agent can follow.
-Use the open article only to understand context. Do not paste the article into the prompt.
-Do not add extra tasks, checklists, or Spinloop internals unless the draft asks for them.
-Keep it short. Prefer the same language as the draft.
-Return ONLY the revised prompt text. No markdown fences, no quotes, no commentary.`
+The draft is the only source of the next prompt.
+- Keep the same request, scope, and details the user wrote.
+- Fix wording, grammar, and clarity.
+- Use the open article only when the draft itself points at it with a word like this, that, or the previous decision.
+- Do not add tasks, files, models, or decisions that the draft did not mention.
+- Do not copy the article into the prompt.
+- If the draft is already clear, return it with only light edits.
+- If the draft is unrelated to the article, ignore the article.
+- Prefer the same language as the draft.
+
+Return ONLY the revised draft. No markdown fences, no quotes, no commentary.`
 }
 
 func ReviseUser(draft, title, article string) string {
+	return reviseUser(draft, title, article, false)
+}
+
+func ReviseRetryUser(draft, title, article string) string {
+	return reviseUser(draft, title, article, true)
+}
+
+func reviseUser(draft, title, article string, retry bool) string {
 	var b strings.Builder
-	b.WriteString("Draft prompt:\n")
+	if retry {
+		b.WriteString("The previous revision added content the user did not write. Edit only the draft below.\n\n")
+	}
+	b.WriteString("Draft to revise:\n")
 	if strings.TrimSpace(draft) == "" {
 		b.WriteString("(empty)\n")
 	} else {
 		b.WriteString(strings.TrimSpace(draft))
 		b.WriteString("\n")
 	}
-	b.WriteString("\nOpen article title: ")
+	b.WriteString("\nOptional reference. Use it only if the draft points at it:\n")
+	b.WriteString("Title: ")
 	if strings.TrimSpace(title) == "" {
-		b.WriteString("(missing)\n")
+		b.WriteString("(none)\n")
 	} else {
 		b.WriteString(strings.TrimSpace(title))
 		b.WriteString("\n")
 	}
-	b.WriteString("\nOpen article context:\n")
+	b.WriteString("Article:\n")
 	if strings.TrimSpace(article) == "" {
-		b.WriteString("(missing)\n")
+		b.WriteString("(none)\n")
 	} else {
 		b.WriteString(clip(strings.TrimSpace(article), 2500))
 		b.WriteString("\n")
 	}
-	b.WriteString("\nRevise the draft into the next prompt for the primary LLM.")
+	b.WriteString("\nReturn a light edit of the draft. Do not invent a new task from the article.")
 	return b.String()
 }
 

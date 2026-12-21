@@ -46,18 +46,20 @@ type Server struct {
 }
 
 type settingsPage struct {
-	CSS      template.CSS
-	Path     string
-	Saved    bool
-	Error    string
-	BaseURL  string
-	APIKey   string
-	Model    string
-	Timeout  int
-	Port     int
-	CFID     string
-	CFSecret string
-	LivePort int
+	CSS          template.CSS
+	Path         string
+	Saved        bool
+	Error        string
+	BaseURL      string
+	APIKey       string
+	Model        string
+	ExplainModel string
+	ReviseModel  string
+	Timeout      int
+	Port         int
+	CFID         string
+	CFSecret     string
+	LivePort     int
 }
 
 func New(cfg settingsStore) *Server {
@@ -452,22 +454,19 @@ func (s *Server) handleNextPrompt(w http.ResponseWriter, r *http.Request, dir st
 	}
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
-		prompt, err := renderer.ReadNextPrompt(dir)
-		if err != nil {
-			http.Error(w, "could not read prompt", http.StatusInternalServerError)
-			return
-		}
-		chat, err := renderer.ReadPromptChat(dir)
+		articleID := strings.TrimSpace(r.URL.Query().Get("article_id"))
+		session, err := renderer.ReadPromptSession(dir, articleID)
 		if err != nil {
 			http.Error(w, "could not read prompt", http.StatusInternalServerError)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_ = json.NewEncoder(w).Encode(map[string]any{"prompt": prompt, "chat": chat})
+		_ = json.NewEncoder(w).Encode(map[string]any{"prompt": session.Prompt, "chat": session.Chat, "article_id": articleID})
 	case http.MethodPost:
 		r.Body = http.MaxBytesReader(w, r.Body, 40<<10)
 		var payload struct {
-			Prompt string `json:"prompt"`
+			Prompt    string `json:"prompt"`
+			ArticleID string `json:"article_id"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			http.Error(w, "could not read prompt", http.StatusBadRequest)
@@ -477,8 +476,17 @@ func (s *Server) handleNextPrompt(w http.ResponseWriter, r *http.Request, dir st
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		session := renderer.PromptSession{Prompt: payload.Prompt, Chat: []renderer.PromptTurn{}}
+		if renderer.ValidArticleID(payload.ArticleID) {
+			saved, err := renderer.WritePromptSession(dir, payload.ArticleID, payload.Prompt)
+			if err != nil {
+				http.Error(w, "could not save prompt", http.StatusInternalServerError)
+				return
+			}
+			session = saved
+		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_ = json.NewEncoder(w).Encode(map[string]string{"prompt": payload.Prompt})
+		_ = json.NewEncoder(w).Encode(map[string]any{"prompt": session.Prompt, "chat": session.Chat, "article_id": payload.ArticleID})
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
@@ -527,6 +535,18 @@ func (s *Server) handleRevisePrompt(w http.ResponseWriter, r *http.Request, dir 
 		return
 	}
 	revised = cleanRevisedPrompt(revised)
+	if !staysWithDraft(payload.Prompt, revised) {
+		retry, retryErr := reviser.CompleteText(ctx, prompts.ReviseSystem(), prompts.ReviseRetryUser(payload.Prompt, title, article))
+		if retryErr != nil {
+			log.Printf("prompt revise retry failed: %v", retryErr)
+			revised = strings.TrimSpace(payload.Prompt)
+		} else {
+			revised = cleanRevisedPrompt(retry)
+			if !staysWithDraft(payload.Prompt, revised) {
+				revised = strings.TrimSpace(payload.Prompt)
+			}
+		}
+	}
 	if revised == "" {
 		http.Error(w, "secondary model returned an empty prompt", http.StatusBadGateway)
 		return
@@ -535,18 +555,23 @@ func (s *Server) handleRevisePrompt(w http.ResponseWriter, r *http.Request, dir 
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	chat, err := renderer.AppendPromptChat(dir, renderer.PromptTurn{Original: payload.Prompt, Revised: revised})
-	if err != nil {
-		http.Error(w, "could not save revise chat", http.StatusInternalServerError)
-		return
+	chat := []renderer.PromptTurn{{Original: payload.Prompt, Revised: revised}}
+	if renderer.ValidArticleID(payload.ArticleID) {
+		session, err := renderer.AppendPromptSession(dir, payload.ArticleID, revised, renderer.PromptTurn{Original: payload.Prompt, Revised: revised})
+		if err != nil {
+			http.Error(w, "could not save revise chat", http.StatusInternalServerError)
+			return
+		}
+		chat = session.Chat
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"original": payload.Prompt,
-		"revised":  revised,
-		"prompt":   revised,
-		"chat":     chat,
-		"title":    title,
+		"original":   payload.Prompt,
+		"revised":    revised,
+		"prompt":     revised,
+		"chat":       chat,
+		"title":      title,
+		"article_id": payload.ArticleID,
 	})
 }
 
@@ -570,6 +595,50 @@ func fillArticleContext(dir, articleID, title, article string) (string, string) 
 		article = gotArticle
 	}
 	return title, article
+}
+
+func staysWithDraft(draft, revised string) bool {
+	draft = strings.TrimSpace(draft)
+	revised = strings.TrimSpace(revised)
+	if draft == "" || revised == "" {
+		return false
+	}
+	if strings.EqualFold(draft, revised) {
+		return true
+	}
+	words := draftWords(draft)
+	if len(words) == 0 {
+		return len([]rune(revised)) <= max(len([]rune(draft))*4, 24)
+	}
+	lower := strings.ToLower(revised)
+	hits := 0
+	for _, word := range words {
+		if strings.Contains(lower, word) {
+			hits++
+		}
+	}
+	if hits == 0 {
+		return false
+	}
+	draftRunes := len([]rune(draft))
+	revisedRunes := len([]rune(revised))
+	if draftRunes < 80 && revisedRunes > draftRunes*6 && revisedRunes > 160 {
+		return false
+	}
+	return true
+}
+
+func draftWords(draft string) []string {
+	fields := strings.Fields(strings.ToLower(draft))
+	words := make([]string, 0, len(fields))
+	for _, word := range fields {
+		word = strings.Trim(word, `"'.,!?;:()[]{}`)
+		if len([]rune(word)) < 2 {
+			continue
+		}
+		words = append(words, word)
+	}
+	return words
 }
 
 func cleanRevisedPrompt(text string) string {
@@ -647,7 +716,12 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		if key := strings.TrimSpace(r.FormValue("api_key")); key != "" {
 			next.APIKey = key
 		}
-		next.Model = r.FormValue("model")
+		next.ExplainModel = r.FormValue("explain_model")
+		if strings.TrimSpace(next.ExplainModel) == "" {
+			next.ExplainModel = r.FormValue("model")
+		}
+		next.ReviseModel = r.FormValue("revise_model")
+		next.Model = next.ExplainModel
 		if n, err := strconv.Atoi(strings.TrimSpace(r.FormValue("timeout"))); err == nil && n > 0 {
 			next.Timeout = time.Duration(n) * time.Second
 		}
@@ -682,16 +756,18 @@ func (s *Server) settingsFromStore() settingsPage {
 		}
 	}
 	return settingsPage{
-		CSS:      ui.CSS(),
-		Path:     s.cfg.Path(),
-		BaseURL:  vals.BaseURL,
-		APIKey:   config.MaskSecret(vals.APIKey),
-		Model:    vals.Model,
-		Timeout:  vals.TimeoutSeconds(),
-		Port:     vals.Port,
-		CFID:     vals.CFID,
-		CFSecret: config.MaskSecret(vals.CFSecret),
-		LivePort: livePort,
+		CSS:          ui.CSS(),
+		Path:         s.cfg.Path(),
+		BaseURL:      vals.BaseURL,
+		APIKey:       config.MaskSecret(vals.APIKey),
+		Model:        vals.ExplainModel,
+		ExplainModel: vals.ExplainModel,
+		ReviseModel:  vals.ReviseModel,
+		Timeout:      vals.TimeoutSeconds(),
+		Port:         vals.Port,
+		CFID:         vals.CFID,
+		CFSecret:     config.MaskSecret(vals.CFSecret),
+		LivePort:     livePort,
 	}
 }
 
@@ -785,13 +861,20 @@ var settingsTmpl = template.Must(template.New("settings").Parse(`<!DOCTYPE html>
           <label>Base URL
             <input name="base_url" value="{{.BaseURL}}" required autocomplete="off">
           </label>
-          <label>Model
-            <input name="model" value="{{.Model}}" required autocomplete="off">
+          <label>Explain model
+            <input name="explain_model" value="{{.ExplainModel}}" required autocomplete="off">
+            <small>Writes the article.</small>
           </label>
         </div>
-        <label>API key
-          <input name="api_key" type="password" placeholder="{{if .APIKey}}Leave blank to keep the saved key{{else}}Optional{{end}}" autocomplete="off">
-        </label>
+        <div class="settings-grid">
+          <label>Revise model
+            <input name="revise_model" value="{{.ReviseModel}}" required autocomplete="off">
+            <small>Rewrites the next prompt.</small>
+          </label>
+          <label>API key
+            <input name="api_key" type="password" placeholder="{{if .APIKey}}Leave blank to keep the saved key{{else}}Optional{{end}}" autocomplete="off">
+          </label>
+        </div>
         <div class="settings-grid">
           <label>Timeout
             <input name="timeout" type="number" min="1" value="{{.Timeout}}" required>

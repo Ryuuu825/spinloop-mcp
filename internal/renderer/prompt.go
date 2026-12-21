@@ -5,7 +5,7 @@ import "strings"
 const promptPanelHTML = `<aside class="prompt-panel">
       <header class="prompt-head">
         <h2>Next prompt</h2>
-        <p>Secondary chat revises the draft with this article as context.</p>
+        <p>This article has its own revise session.</p>
       </header>
       <div id="prompt-chat" class="prompt-chat"></div>
       <textarea id="next-prompt" rows="10" placeholder="Write a draft. Revise sends it to the secondary LLM."></textarea>
@@ -22,6 +22,10 @@ const promptPanelScript = `<script>
       const parts = location.pathname.split("/").filter(Boolean);
       if (parts[0] === "w" && parts[1]) return "/w/" + parts[1] + "/next-prompt";
       return "/next-prompt";
+    }
+    function nextPromptLoadURL() {
+      const id = articleID();
+      return id ? nextPromptURL() + "?article_id=" + encodeURIComponent(id) : nextPromptURL();
     }
     function articleID() {
       const parts = location.pathname.split("/").filter(Boolean);
@@ -67,7 +71,7 @@ const promptPanelScript = `<script>
       const box = document.getElementById("next-prompt");
       if (!box) return;
       try {
-        const res = await fetch(nextPromptURL(), { cache: "no-store" });
+        const res = await fetch(nextPromptLoadURL(), { cache: "no-store" });
         if (!res.ok) return;
         const data = await res.json();
         box.value = data.prompt || "";
@@ -82,7 +86,7 @@ const promptPanelScript = `<script>
         const res = await fetch(nextPromptURL(), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt: box.value })
+          body: JSON.stringify({ prompt: box.value, article_id: articleID() })
         });
         setPromptStatus(res.ok ? "Saved" : "Could not save");
       } catch (_) {

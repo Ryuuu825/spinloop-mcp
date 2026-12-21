@@ -23,6 +23,8 @@ var fileKeys = []string{
 	"SPINLOOP_BASE_URL",
 	"SPINLOOP_API_KEY",
 	"SPINLOOP_MODEL",
+	"SPINLOOP_EXPLAIN_MODEL",
+	"SPINLOOP_REVISE_MODEL",
 	"SPINLOOP_TIMEOUT",
 	"SPINLOOP_PORT",
 	"CF_ACCESS_CLIENT_ID",
@@ -30,13 +32,15 @@ var fileKeys = []string{
 }
 
 type Values struct {
-	BaseURL  string
-	APIKey   string
-	Model    string
-	Timeout  time.Duration
-	Port     int
-	CFID     string
-	CFSecret string
+	BaseURL      string
+	APIKey       string
+	Model        string
+	ExplainModel string
+	ReviseModel  string
+	Timeout      time.Duration
+	Port         int
+	CFID         string
+	CFSecret     string
 }
 
 type Store struct {
@@ -81,8 +85,14 @@ func (s *Store) Save(next Values) error {
 	if strings.TrimSpace(next.APIKey) == "" {
 		next.APIKey = s.Get().APIKey
 	}
-	if strings.TrimSpace(next.Model) == "" {
-		next.Model = DefaultModel
+	if strings.TrimSpace(next.ExplainModel) == "" {
+		next.ExplainModel = strings.TrimSpace(next.Model)
+	}
+	if strings.TrimSpace(next.ExplainModel) == "" {
+		next.ExplainModel = DefaultModel
+	}
+	if strings.TrimSpace(next.ReviseModel) == "" {
+		next.ReviseModel = next.ExplainModel
 	}
 	if next.Timeout <= 0 {
 		next.Timeout = DefaultTimeout * time.Second
@@ -92,7 +102,9 @@ func (s *Store) Save(next Values) error {
 	}
 	next.BaseURL = strings.TrimRight(strings.TrimSpace(next.BaseURL), "/")
 	next.APIKey = strings.TrimSpace(next.APIKey)
-	next.Model = strings.TrimSpace(next.Model)
+	next.ExplainModel = strings.TrimSpace(next.ExplainModel)
+	next.ReviseModel = strings.TrimSpace(next.ReviseModel)
+	next.Model = next.ExplainModel
 	next.CFID = strings.TrimSpace(next.CFID)
 	next.CFSecret = strings.TrimSpace(next.CFSecret)
 
@@ -104,6 +116,8 @@ func (s *Store) Save(next Values) error {
 		"SPINLOOP_BASE_URL=" + quote(next.BaseURL),
 		"SPINLOOP_API_KEY=" + quote(next.APIKey),
 		"SPINLOOP_MODEL=" + quote(next.Model),
+		"SPINLOOP_EXPLAIN_MODEL=" + quote(next.ExplainModel),
+		"SPINLOOP_REVISE_MODEL=" + quote(next.ReviseModel),
 		"SPINLOOP_TIMEOUT=" + strconv.Itoa(int(next.Timeout.Seconds())),
 		"SPINLOOP_PORT=" + strconv.Itoa(next.Port),
 		"CF_ACCESS_CLIENT_ID=" + quote(next.CFID),
@@ -198,14 +212,19 @@ func valuesFrom(fileVals map[string]string) Values {
 		}
 	}
 
+	model := get("SPINLOOP_MODEL", DefaultModel)
+	explain := get("SPINLOOP_EXPLAIN_MODEL", model)
+	revise := get("SPINLOOP_REVISE_MODEL", model)
 	return Values{
-		BaseURL:  strings.TrimRight(get("SPINLOOP_BASE_URL", DefaultBaseURL), "/"),
-		APIKey:   get("SPINLOOP_API_KEY", DefaultAPIKey),
-		Model:    get("SPINLOOP_MODEL", DefaultModel),
-		Timeout:  time.Duration(timeout) * time.Second,
-		Port:     port,
-		CFID:     get("CF_ACCESS_CLIENT_ID", ""),
-		CFSecret: get("CF_ACCESS_CLIENT_SECRET", ""),
+		BaseURL:      strings.TrimRight(get("SPINLOOP_BASE_URL", DefaultBaseURL), "/"),
+		APIKey:       get("SPINLOOP_API_KEY", DefaultAPIKey),
+		Model:        explain,
+		ExplainModel: explain,
+		ReviseModel:  revise,
+		Timeout:      time.Duration(timeout) * time.Second,
+		Port:         port,
+		CFID:         get("CF_ACCESS_CLIENT_ID", ""),
+		CFSecret:     get("CF_ACCESS_CLIENT_SECRET", ""),
 	}
 }
 

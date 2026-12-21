@@ -181,6 +181,8 @@ func TestSettingsPageLayout(t *testing.T) {
 		`Cloudflare Access`,
 		`class="settings-actions"`,
 		`name="base_url"`,
+		`name="explain_model"`,
+		`name="revise_model"`,
 		`name="api_key"`,
 		`name="cf_secret"`,
 		`Leave blank to keep the saved key`,
@@ -200,11 +202,13 @@ type structStore struct {
 
 func (s *structStore) Get() config.Values {
 	return config.Values{
-		BaseURL: "http://example.test/v1",
-		APIKey:  "secret-key-value",
-		Model:   "test-model",
-		Timeout: 120 * time.Second,
-		Port:    7432,
+		BaseURL:      "http://example.test/v1",
+		APIKey:       "secret-key-value",
+		Model:        "test-model",
+		ExplainModel: "test-model",
+		ReviseModel:  "revise-model",
+		Timeout:      120 * time.Second,
+		Port:         7432,
 	}
 }
 
@@ -373,6 +377,11 @@ func TestNextPromptSaveAndLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := config.WorkspaceID(workspace)
+	articles, _, err := renderer.ReadCatalog(renderer.Dir(workspace))
+	if err != nil || len(articles) == 0 {
+		t.Fatal("missing article")
+	}
+	articleID := articles[0].ID
 
 	s := New(nil)
 	s.SetArchive(archive)
@@ -381,7 +390,7 @@ func TestNextPromptSaveAndLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	resp, err := http.Post(s.URL()+"/w/"+id+"/next-prompt", "application/json", strings.NewReader(`{"prompt":"Revise the catalog copy."}`))
+	resp, err := http.Post(s.URL()+"/w/"+id+"/next-prompt", "application/json", strings.NewReader(`{"prompt":"Revise the catalog copy.","article_id":"`+articleID+`"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -390,7 +399,7 @@ func TestNextPromptSaveAndLoad(t *testing.T) {
 		t.Fatalf("save status %d", resp.StatusCode)
 	}
 
-	got, err := http.Get(s.URL() + "/w/" + id + "/next-prompt")
+	got, err := http.Get(s.URL() + "/w/" + id + "/next-prompt?article_id=" + articleID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -398,6 +407,16 @@ func TestNextPromptSaveAndLoad(t *testing.T) {
 	body, _ := io.ReadAll(got.Body)
 	if got.StatusCode != 200 || !strings.Contains(string(body), "Revise the catalog copy.") {
 		t.Fatalf("load status %d body %q", got.StatusCode, body)
+	}
+
+	other, err := http.Get(s.URL() + "/w/" + id + "/next-prompt?article_id=aaaaaaaaaaaa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Body.Close()
+	otherBody, _ := io.ReadAll(other.Body)
+	if other.StatusCode != 200 || strings.Contains(string(otherBody), "Revise the catalog copy.") {
+		t.Fatalf("other article leaked session: %s", otherBody)
 	}
 	saved, err := renderer.ReadNextPrompt(renderer.Dir(workspace))
 	if err != nil {
@@ -444,7 +463,12 @@ func TestReviseNextPromptUsesSecondaryModel(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	resp, err := http.Post(s.URL()+"/w/"+id+"/next-prompt/revise", "application/json", strings.NewReader(`{"prompt":"revise this textarea","title":"Token refresh","article":"Keep this note."}`))
+	articles, _, err := renderer.ReadCatalog(renderer.Dir(workspace))
+	if err != nil || len(articles) == 0 {
+		t.Fatal("missing article")
+	}
+	articleID := articles[0].ID
+	resp, err := http.Post(s.URL()+"/w/"+id+"/next-prompt/revise", "application/json", strings.NewReader(`{"prompt":"revise this textarea","title":"Token refresh","article":"Keep this note.","article_id":"`+articleID+`"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -461,12 +485,6 @@ func TestReviseNextPromptUsesSecondaryModel(t *testing.T) {
 	}
 
 	reviser.gotUser = ""
-	articleID := ""
-	articles, _, err := renderer.ReadCatalog(renderer.Dir(workspace))
-	if err != nil || len(articles) == 0 {
-		t.Fatal("missing article")
-	}
-	articleID = articles[0].ID
 	fallback, err := http.Post(s.URL()+"/w/"+id+"/next-prompt/revise", "application/json", strings.NewReader(`{"prompt":"revise again","article_id":"`+articleID+`"}`))
 	if err != nil {
 		t.Fatal(err)
@@ -484,6 +502,86 @@ func TestReviseNextPromptUsesSecondaryModel(t *testing.T) {
 	}
 	if saved != "Make the next prompt panel send Revise to the secondary model." {
 		t.Fatalf("saved revised prompt %q", saved)
+	}
+
+	own, err := http.Get(s.URL() + "/w/" + id + "/next-prompt?article_id=" + articleID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer own.Body.Close()
+	ownBody, _ := io.ReadAll(own.Body)
+	if !strings.Contains(string(ownBody), "revise this textarea") || !strings.Contains(string(ownBody), "revise again") {
+		t.Fatalf("article session missing revise turns: %s", ownBody)
+	}
+
+	other, err := http.Get(s.URL() + "/w/" + id + "/next-prompt?article_id=bbbbbbbbbbbb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Body.Close()
+	otherBody, _ := io.ReadAll(other.Body)
+	if strings.Contains(string(otherBody), "revise this textarea") || strings.Contains(string(otherBody), "revise again") {
+		t.Fatalf("previous revision session leaked: %s", otherBody)
+	}
+}
+
+func TestStaysWithDraft(t *testing.T) {
+	if staysWithDraft("hi", "Implement per-article revise sessions: store each article draft and conversation under its own article_id.") {
+		t.Fatal("invented article task should not count as a revision of hi")
+	}
+	if !staysWithDraft("hi", "hi") {
+		t.Fatal("same short draft should stay")
+	}
+	if !staysWithDraft("revise this textarea", "Make the next prompt panel send Revise to the secondary model.") {
+		t.Fatal("light rewrite that keeps the draft word should stay")
+	}
+}
+
+type driftingReviser struct{}
+
+func (d driftingReviser) CompleteText(ctx context.Context, system, user string) (string, error) {
+	return "Implement per-article revise sessions: store each article’s draft and conversation under its own article_id, load only that article’s session when opened, save edits back to the same session, and write to next-prompt.txt when handing off to the main chat.", nil
+}
+
+func TestReviseKeepsUnrelatedDraft(t *testing.T) {
+	isolateRegistry(t)
+	workspace := t.TempDir()
+	archive := &renderer.Archive{}
+	html, err := renderer.RenderArticle("Per-article revise session", "sample summary", `<p>Each article has its own session.</p>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := archive.WriteToy(workspace, "article", "Per-article revise session", "sample summary", html); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.RegisterWorkspace(workspace); err != nil {
+		t.Fatal(err)
+	}
+	id := config.WorkspaceID(workspace)
+	articles, _, err := renderer.ReadCatalog(renderer.Dir(workspace))
+	if err != nil || len(articles) == 0 {
+		t.Fatal("missing article")
+	}
+
+	s := New(nil)
+	s.SetArchive(archive)
+	s.SetReviser(driftingReviser{})
+	s.SetRoot(renderer.Dir(workspace))
+	if err := s.Start(18432); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := http.Post(s.URL()+"/w/"+id+"/next-prompt/revise", "application/json", strings.NewReader(`{"prompt":"hi","title":"Per-article revise session","article":"Each article has its own session.","article_id":"`+articles[0].ID+`"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != 200 {
+		t.Fatalf("revise status %d body %q", resp.StatusCode, body)
+	}
+	if !strings.Contains(string(body), `"revised":"hi"`) {
+		t.Fatalf("revise invented a new task: %s", body)
 	}
 }
 

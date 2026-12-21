@@ -25,6 +25,8 @@ func TestCompleteText(t *testing.T) {
 	t.Setenv("SPINLOOP_BASE_URL", srv.URL)
 	t.Setenv("SPINLOOP_API_KEY", "test-key")
 	t.Setenv("SPINLOOP_MODEL", "demo")
+	t.Setenv("SPINLOOP_EXPLAIN_MODEL", "")
+	t.Setenv("SPINLOOP_REVISE_MODEL", "")
 
 	client := New(config.Load())
 	got, err := client.CompleteText(context.Background(), "sys", "user")
@@ -33,6 +35,46 @@ func TestCompleteText(t *testing.T) {
 	}
 	if got != `<p>Hello</p>` {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestSplitModelsAndHaikuTemperature(t *testing.T) {
+	var models []string
+	var temps []bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Errorf("decode: %v", err)
+		}
+		models = append(models, fmt.Sprint(payload["model"]))
+		_, hasTemp := payload["temperature"]
+		temps = append(temps, hasTemp)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{
+				{"message": map[string]any{"content": `ok`}},
+			},
+		})
+	}))
+	defer srv.Close()
+
+	t.Setenv("SPINLOOP_BASE_URL", srv.URL)
+	t.Setenv("SPINLOOP_API_KEY", "test-key")
+	t.Setenv("SPINLOOP_MODEL", "shared")
+	t.Setenv("SPINLOOP_EXPLAIN_MODEL", "claude-haiku-5-5")
+	t.Setenv("SPINLOOP_REVISE_MODEL", "deepseek-v4.1-flash")
+
+	client := New(config.Load())
+	if _, err := client.CompleteText(context.Background(), "sys", "user"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.CompleteRevise(context.Background(), "sys", "user"); err != nil {
+		t.Fatal(err)
+	}
+	if len(models) != 2 || models[0] != "claude-haiku-5-5" || models[1] != "deepseek-v4.1-flash" {
+		t.Fatalf("models %#v", models)
+	}
+	if len(temps) != 2 || temps[0] || !temps[1] {
+		t.Fatalf("temperature flags %#v", temps)
 	}
 }
 
@@ -52,6 +94,8 @@ func TestUserAgentWithoutOpenCodeSession(t *testing.T) {
 	t.Setenv("SPINLOOP_BASE_URL", srv.URL)
 	t.Setenv("SPINLOOP_API_KEY", "test-key")
 	t.Setenv("SPINLOOP_MODEL", "demo")
+	t.Setenv("SPINLOOP_EXPLAIN_MODEL", "")
+	t.Setenv("SPINLOOP_REVISE_MODEL", "")
 
 	client := New(config.Load())
 	if _, err := client.CompleteJSON(context.Background(), "sys", "user", "toy", map[string]any{"type": "object"}); err != nil {
@@ -83,6 +127,8 @@ func TestOpenCodeSessionHeader(t *testing.T) {
 	t.Setenv("SPINLOOP_BASE_URL", "https://opencode.ai/inference/go/openai/v1")
 	t.Setenv("SPINLOOP_API_KEY", "test-key")
 	t.Setenv("SPINLOOP_MODEL", "demo")
+	t.Setenv("SPINLOOP_EXPLAIN_MODEL", "")
+	t.Setenv("SPINLOOP_REVISE_MODEL", "")
 
 	client := New(config.Load())
 	client.httpClient.Transport = rewriteHost{base: srv.URL}
