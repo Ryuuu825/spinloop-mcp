@@ -14,7 +14,7 @@ const mermaidSnippet = `<script src="/mermaid.min.js"></script>
       startOnLoad: false,
       securityLevel: "strict",
       theme: "neutral",
-      fontFamily: '"Avenir Next", "PingFang TC", "Segoe UI", sans-serif',
+      fontFamily: '"Segoe UI", "PingFang TC", "Helvetica Neue", sans-serif',
       flowchart: { htmlLabels: false, curve: "linear", padding: 10, nodeSpacing: 28, rankSpacing: 30 }
     });
     mermaid.run({ querySelector: ".mermaid" });
