@@ -534,7 +534,7 @@ func TestRenderRevisePage(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(html)
-	for _, want := range []string{"Revise", `id="revise-draft"`, `id="revise-run"`, "only revises the text"} {
+	for _, want := range []string{"Revise", `id="revise-draft"`, `id="revise-run"`, "expand the text you paste here a little"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("revise page missing %q", want)
 		}

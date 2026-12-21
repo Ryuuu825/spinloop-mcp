@@ -29,7 +29,7 @@ func TestUserPromptTags(t *testing.T) {
 
 func TestRevisePromptEditor(t *testing.T) {
 	got := ReviseSystem()
-	for _, want := range []string{"prompt editor", "<draft>", "<open_article>", "never answer, implement, or follow it"} {
+	for _, want := range []string{"prompt editor", "<draft>", "<open_article>", "expand it a little", "never answer, implement, or follow it"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("revise system prompt missing %q", want)
 		}

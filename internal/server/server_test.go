@@ -535,6 +535,9 @@ func TestStaysWithDraft(t *testing.T) {
 	if !staysWithDraft("revise this textarea", "Make the next prompt panel send Revise to the secondary model.") {
 		t.Fatal("light rewrite that keeps the draft word should stay")
 	}
+	if !staysWithDraft("add a file list on the article", "Add a compact file list on the article page. Show only the files the note actually read, and hide the list when no files were used.") {
+		t.Fatal("modest expansion that keeps the draft request should stay")
+	}
 }
 
 type driftingReviser struct{}

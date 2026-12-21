@@ -532,27 +532,10 @@ func (s *Server) handleRevisePrompt(w http.ResponseWriter, r *http.Request, dir 
 
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
-	revised, err := reviser.CompleteText(ctx, prompts.ReviseSystem(), prompts.ReviseUser(payload.Prompt, title, article))
+	revised, err := reviseWithModel(ctx, reviser, payload.Prompt, prompts.ReviseUser(payload.Prompt, title, article), prompts.ReviseRetryUser(payload.Prompt, title, article))
 	if err != nil {
 		log.Printf("prompt revise failed: %v", err)
 		http.Error(w, "could not revise prompt", http.StatusBadGateway)
-		return
-	}
-	revised = cleanRevisedPrompt(revised)
-	if !staysWithDraft(payload.Prompt, revised) {
-		retry, retryErr := reviser.CompleteText(ctx, prompts.ReviseSystem(), prompts.ReviseRetryUser(payload.Prompt, title, article))
-		if retryErr != nil {
-			log.Printf("prompt revise retry failed: %v", retryErr)
-			revised = strings.TrimSpace(payload.Prompt)
-		} else {
-			revised = cleanRevisedPrompt(retry)
-			if !staysWithDraft(payload.Prompt, revised) {
-				revised = strings.TrimSpace(payload.Prompt)
-			}
-		}
-	}
-	if revised == "" {
-		http.Error(w, "secondary model returned an empty prompt", http.StatusBadGateway)
 		return
 	}
 	if err := renderer.WriteNextPrompt(dir, revised); err != nil {
@@ -611,27 +594,10 @@ func (s *Server) handleStandaloneRevise(w http.ResponseWriter, r *http.Request) 
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
-		revised, err := reviser.CompleteText(ctx, prompts.ReviseSystem(), prompts.ReviseStandaloneUser(payload.Prompt))
+		revised, err := reviseWithModel(ctx, reviser, payload.Prompt, prompts.ReviseStandaloneUser(payload.Prompt), prompts.ReviseStandaloneRetryUser(payload.Prompt))
 		if err != nil {
 			log.Printf("standalone revise failed: %v", err)
 			http.Error(w, "could not revise prompt", http.StatusBadGateway)
-			return
-		}
-		revised = cleanRevisedPrompt(revised)
-		if !staysWithDraft(payload.Prompt, revised) {
-			retry, retryErr := reviser.CompleteText(ctx, prompts.ReviseSystem(), prompts.ReviseStandaloneRetryUser(payload.Prompt))
-			if retryErr != nil {
-				log.Printf("standalone revise retry failed: %v", retryErr)
-				revised = strings.TrimSpace(payload.Prompt)
-			} else {
-				revised = cleanRevisedPrompt(retry)
-				if !staysWithDraft(payload.Prompt, revised) {
-					revised = strings.TrimSpace(payload.Prompt)
-				}
-			}
-		}
-		if revised == "" {
-			http.Error(w, "secondary model returned an empty prompt", http.StatusBadGateway)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -667,6 +633,30 @@ func fillArticleContext(dir, articleID, title, article string) (string, string) 
 	return title, article
 }
 
+func reviseWithModel(ctx context.Context, reviser promptReviser, draft, user, retryUser string) (string, error) {
+	revised, err := reviser.CompleteText(ctx, prompts.ReviseSystem(), user)
+	if err != nil {
+		return "", err
+	}
+	revised = cleanRevisedPrompt(revised)
+	if !staysWithDraft(draft, revised) {
+		retry, retryErr := reviser.CompleteText(ctx, prompts.ReviseSystem(), retryUser)
+		if retryErr != nil {
+			log.Printf("prompt revise retry failed: %v", retryErr)
+			revised = strings.TrimSpace(draft)
+		} else {
+			revised = cleanRevisedPrompt(retry)
+			if !staysWithDraft(draft, revised) {
+				revised = strings.TrimSpace(draft)
+			}
+		}
+	}
+	if revised == "" {
+		return "", fmt.Errorf("secondary model returned an empty prompt")
+	}
+	return revised, nil
+}
+
 func staysWithDraft(draft, revised string) bool {
 	draft = strings.TrimSpace(draft)
 	revised = strings.TrimSpace(revised)
@@ -692,7 +682,7 @@ func staysWithDraft(draft, revised string) bool {
 	}
 	draftRunes := len([]rune(draft))
 	revisedRunes := len([]rune(revised))
-	if draftRunes < 80 && revisedRunes > draftRunes*6 && revisedRunes > 160 {
+	if draftRunes < 80 && revisedRunes > draftRunes*8 && revisedRunes > 280 {
 		return false
 	}
 	return true
