@@ -129,6 +129,7 @@ func InjectArticleStatus(page []byte) []byte {
 	}
 	html = stripStatusScripts(html)
 	html = strings.Replace(html, "</body>", articleStatusSnippet+"\n</body>", 1)
+	html = EnsureMermaid(html)
 	return []byte(html)
 }
 

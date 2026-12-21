@@ -121,6 +121,21 @@ func TestRefreshEmbeddedCSS(t *testing.T) {
 	}
 }
 
+func TestGraphifyWalkthrough(t *testing.T) {
+	got := GraphifyWalkthrough(`<h2>怎麼走</h2><ol><li>讀 cookie</li><li>過期就刷新</li><li>寫回 session</li></ol>`)
+	if !strings.Contains(got, `class="mermaid"`) || !strings.Contains(got, "flowchart TD") {
+		t.Fatalf("missing flowchart: %s", got)
+	}
+	if strings.Contains(got, "<ol>") || !strings.Contains(got, "讀 cookie") {
+		t.Fatalf("steps not converted: %s", got)
+	}
+	kept := GraphifyWalkthrough(`<h2>怎麼走</h2><pre class="mermaid">flowchart TD
+  A[開始] --&gt; B[結束]</pre>`)
+	if strings.Count(kept, `class="mermaid"`) != 1 {
+		t.Fatalf("existing mermaid was rewritten: %s", kept)
+	}
+}
+
 func TestSanitizeStripsScript(t *testing.T) {
 	got, err := SanitizeFragment(`<h2>Safe</h2><script>alert(1)</script><p onclick="x()">Hello</p>`)
 	if err != nil {

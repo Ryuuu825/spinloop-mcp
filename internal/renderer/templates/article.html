@@ -29,6 +29,22 @@
       {{.Body}}
     </article>
   </main>
+  <script src="/mermaid.min.js"></script>
+  <script>
+    function renderFlows() {
+      if (!window.mermaid || !document.querySelector(".mermaid")) return;
+      mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: "strict",
+        theme: "neutral",
+        fontFamily: '"Avenir Next", "PingFang TC", "Segoe UI", sans-serif',
+        flowchart: { htmlLabels: false, curve: "linear", padding: 10, nodeSpacing: 28, rankSpacing: 30 }
+      });
+      mermaid.run({ querySelector: ".mermaid" });
+    }
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", renderFlows);
+    else renderFlows();
+  </script>
   <script>
     const pathParts = location.pathname.split("/").filter(Boolean);
     document.getElementById("article-file").value = (pathParts[pathParts.length - 1] || "").replace(/\.html$/, "");

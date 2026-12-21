@@ -132,6 +132,12 @@ func addrInUse(err error) bool {
 }
 
 func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/mermaid.min.js" {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		_, _ = w.Write(ui.MermaidJS())
+		return
+	}
 	if r.URL.Path == "/settings" {
 		s.handleSettings(w, r)
 		return
@@ -376,7 +382,7 @@ func (s *Server) serveCatalogFile(w http.ResponseWriter, r *http.Request, dir, n
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		page := renderer.RefreshEmbeddedCSS(raw, string(ui.CSS()))
 		if name != "index.html" {
-			page = renderer.InjectArticleStatus(page)
+			page = renderer.PrepareArticle(page)
 		}
 		_, _ = w.Write(page)
 		return

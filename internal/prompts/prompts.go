@@ -13,24 +13,30 @@ Keep code identifiers, file names, APIs, and HTML tags unchanged.
 
 Return ONLY an HTML fragment. No markdown fences, no commentary, no <html>, no <head>, no <body>, no <style>, and no <script>.
 
-Allowed tags: h2, p, ul, ol, li, code, strong, br.
+Allowed tags: h2, p, ul, li, pre, code, strong, br.
 
 Use exactly this shape:
 <h2>在做什麼</h2>
 <p>一句話講完。</p>
 <h2>怎麼走</h2>
-<ol>
-<li>短步驟</li>
-</ol>
+<pre class="mermaid">
+flowchart TD
+  A[開始] --> B{要分支?}
+  B -->|要| C[走這邊]
+  B -->|不用| D[直接做完]
+</pre>
 <h2>注意</h2>
 <ul>
 <li>最多三點</li>
 </ul>
 
 Hard limits:
-- 怎麼走: 3 to 5 steps
+- 怎麼走 is one Mermaid flowchart TD, 3 to 6 nodes
+- Node labels stay short, about 12 Chinese characters
+- Use a decision node only when the flow actually branches
+- No click, style, classDef, HTML, or markdown fences inside the diagram
 - 注意: 0 to 3 items; omit the whole 注意 section if there is nothing useful
-- Each line is one short sentence, about 20 Chinese characters if you can
+- Each line outside the diagram is one short sentence, about 20 Chinese characters if you can
 - No long paragraphs
 - No nested lists
 - Do not dump function names, lock names, or file-by-file internals unless the engineer must see them

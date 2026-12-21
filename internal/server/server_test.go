@@ -310,6 +310,47 @@ func TestGroupedWorkspacesCatalog(t *testing.T) {
 	}
 }
 
+func TestServesMermaidAndWalkthroughGraph(t *testing.T) {
+	isolateRegistry(t)
+	dir := t.TempDir()
+	article := []byte(`<!DOCTYPE html><html><body><main class="container"><article class="explain"><h2>怎麼走</h2><ol><li>讀 cookie</li><li>過期就刷新</li></ol></article></main></body></html>`)
+	if err := os.WriteFile(filepath.Join(dir, "note.html"), article, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := New(nil)
+	s.SetRoot(dir)
+	if err := s.Start(18132); err != nil {
+		t.Fatal(err)
+	}
+
+	js, err := http.Get(s.URL() + "/mermaid.min.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer js.Body.Close()
+	jsBody, _ := io.ReadAll(js.Body)
+	if js.StatusCode != 200 || !strings.Contains(string(jsBody), "mermaid") {
+		t.Fatalf("mermaid js status %d", js.StatusCode)
+	}
+
+	resp, err := http.Get(s.URL() + "/note.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	text := string(body)
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if !strings.Contains(text, `class="mermaid"`) || !strings.Contains(text, "flowchart TD") || !strings.Contains(text, "/mermaid.min.js") {
+		t.Fatalf("article missing walkthrough graph: %s", text)
+	}
+	if strings.Contains(text, "<ol>") {
+		t.Fatalf("walkthrough list remained: %s", text)
+	}
+}
+
 func TestWaitingPageDoesNotMetaRefresh(t *testing.T) {
 	isolateRegistry(t)
 	s := New(nil)

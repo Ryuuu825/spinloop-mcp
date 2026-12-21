@@ -301,6 +301,19 @@ nav form {
   overflow-x: auto;
 }
 
+.explain pre.mermaid {
+  margin: .15rem 0 .8rem;
+  padding: .45rem .3rem .2rem;
+  border: 1px solid var(--spin-line);
+  border-radius: .85rem;
+  background: #fbfcfe;
+  text-align: center;
+}
+
+.explain .mermaid svg {
+  max-width: 100%;
+  height: auto;
+}
 
 
 .settings-page {
