@@ -78,6 +78,58 @@ func TestDeleteArticle(t *testing.T) {
 	}
 }
 
+func TestServesArticleStatusBanner(t *testing.T) {
+	dir := t.TempDir()
+	article := []byte(`<!DOCTYPE html><html><body><main class="container"><h1>Old note</h1></main></body></html>`)
+	if err := os.WriteFile(filepath.Join(dir, "note.html"), article, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "status.json"), []byte(`{"state":"done","title":"Live status"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := New(nil)
+	s.SetRoot(dir)
+	if err := s.Start(17632); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Get(s.URL() + "/note.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	text := string(body)
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if !strings.Contains(text, `id="job-status"`) || !strings.Contains(text, `status.json`) {
+		t.Fatalf("article page missing live status: %s", text)
+	}
+	if !strings.Contains(text, "Primary agent finished") {
+		t.Fatalf("article page missing current done banner: %s", text)
+	}
+}
+
+func TestWaitingPageDoesNotMetaRefresh(t *testing.T) {
+	s := New(nil)
+	if err := s.Start(17732); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Get(s.URL() + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	text := string(body)
+	if strings.Contains(text, `http-equiv="refresh"`) {
+		t.Fatal("waiting page should not meta-refresh")
+	}
+	if !strings.Contains(text, `fetch("/manifest.json"`) {
+		t.Fatal("waiting page should poll for the catalog")
+	}
+}
+
 func TestSettingsPageLayout(t *testing.T) {
 	s := New(nil)
 	if err := s.Start(17932); err != nil {

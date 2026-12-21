@@ -20,6 +20,7 @@
     </ul>
   </nav>
   <main class="container">
+    <div id="job-status"></div>
     <header class="page-head">
       <h1>{{.Title}}</h1>
     </header>
@@ -29,6 +30,40 @@
   </main>
   <script>
     document.getElementById("article-file").value = location.pathname.replace(/^\//, "");
+    async function refreshStatus() {
+      try {
+        const res = await fetch("/status.json", { cache: "no-store" });
+        const mount = document.getElementById("job-status");
+        if (!mount) return;
+        mount.replaceChildren();
+        if (!res.ok) return;
+        const status = await res.json();
+        if (!status || !status.state) return;
+        const banner = document.createElement("article");
+        banner.className = "status-banner " + status.state;
+        const strong = document.createElement("strong");
+        const p = document.createElement("p");
+        if (status.state === "generating") {
+          strong.textContent = "Writing " + (status.title || "");
+          p.textContent = "The explanation is still rendering.";
+        } else if (status.state === "error") {
+          strong.textContent = "Could not generate " + (status.title || "");
+          p.textContent = status.error || "";
+        } else if (status.state === "done") {
+          strong.textContent = "Primary agent finished";
+          const parts = [];
+          if (status.title) parts.push(status.title);
+          if (status.message) parts.push(status.message);
+          p.textContent = parts.join(" — ") || "The coding job is finished.";
+        } else {
+          return;
+        }
+        banner.append(strong, p);
+        mount.append(banner);
+      } catch (_) {}
+    }
+    setInterval(refreshStatus, 2000);
+    refreshStatus();
   </script>
 </body>
 </html>

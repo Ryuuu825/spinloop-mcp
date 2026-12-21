@@ -20,10 +20,11 @@ type Article struct {
 }
 
 type Status struct {
-	State string `json:"state"`
-	Title string `json:"title,omitempty"`
-	Style string `json:"style,omitempty"`
-	Error string `json:"error,omitempty"`
+	State   string `json:"state"`
+	Title   string `json:"title,omitempty"`
+	Style   string `json:"style,omitempty"`
+	Error   string `json:"error,omitempty"`
+	Message string `json:"message,omitempty"`
 }
 
 type Archive struct {
@@ -62,8 +63,10 @@ func (a *Archive) WriteToy(workspace, style, title, summary string, html []byte)
 		CreatedAt: now.Format(time.RFC3339),
 	}
 	articles = append([]Article{article}, articles...)
-	if err := writeStatus(dir, Status{}); err != nil {
-		return Article{}, err
+	if loadStatus(dir).State != "done" {
+		if err := writeStatus(dir, Status{}); err != nil {
+			return Article{}, err
+		}
 	}
 	if err := writeCatalog(dir, articles); err != nil {
 		return Article{}, err
@@ -162,6 +165,7 @@ func writeStatus(dir string, status Status) error {
 		return nil
 	}
 	status.Error = clipText(status.Error, 240)
+	status.Message = clipText(status.Message, 240)
 	raw, err := json.MarshalIndent(status, "", "  ")
 	if err != nil {
 		return err

@@ -29,6 +29,12 @@ type renderArgs struct {
 	Files         []string `json:"files,omitempty" jsonschema:"optional relative file paths the secondary model may read for context"`
 }
 
+type doneArgs struct {
+	Title         string `json:"title" jsonschema:"short name of the finished job"`
+	WorkspacePath string `json:"workspace_path" jsonschema:"absolute path of the current project"`
+	Summary       string `json:"summary,omitempty" jsonschema:"optional one-line result for the notification"`
+}
+
 type app struct {
 	cfg     *config.Store
 	llm     *llm.Client
@@ -64,6 +70,10 @@ func main() {
 		Name:        "render_visual_toy",
 		Description: "Queue a short explanation page for the current coding task. Pass a brief summary; the secondary model writes the article. Returns immediately; open the local Spinloop catalog to read it.",
 	}, application.renderVisualToy)
+	mcp.AddTool(mcpServer, &mcp.Tool{
+		Name:        "notify_job_done",
+		Description: "Tell Spinloop the primary coding agent finished. Shows a done banner on the catalog page.",
+	}, application.notifyJobDone)
 
 	if err := mcpServer.Run(context.Background(), &mcp.StdioTransport{}); err != nil {
 		log.Printf("server failed: %v", err)
@@ -121,6 +131,39 @@ func (a *app) renderVisualToy(ctx context.Context, req *mcp.CallToolRequest, arg
 	go a.generate(workspace, title, summary, args.Files)
 
 	msg := fmt.Sprintf("Spinloop queued. Open %s", catalogURL(a.http))
+	return &mcp.CallToolResult{
+		Content: []mcp.Content{&mcp.TextContent{Text: msg}},
+	}, nil, nil
+}
+
+func (a *app) notifyJobDone(ctx context.Context, req *mcp.CallToolRequest, args doneArgs) (*mcp.CallToolResult, any, error) {
+	_ = ctx
+	_ = req
+
+	title := strings.TrimSpace(args.Title)
+	workspace := strings.TrimSpace(args.WorkspacePath)
+	summary := strings.TrimSpace(args.Summary)
+	if title == "" || workspace == "" {
+		return toolError("title and workspace_path are required"), nil, nil
+	}
+	if !filepath.IsAbs(workspace) {
+		return toolError("workspace_path must be an absolute path"), nil, nil
+	}
+	info, err := os.Stat(workspace)
+	if err != nil || !info.IsDir() {
+		return toolError("workspace_path must be an existing directory"), nil, nil
+	}
+
+	if err := a.archive.EnsureCatalog(workspace); err != nil {
+		log.Printf("catalog init failed: %v", err)
+	}
+	status := renderer.Status{State: "done", Title: title, Style: articleStyle, Message: summary}
+	if err := a.archive.SetStatus(workspace, status); err != nil {
+		return toolError("could not write done status"), nil, nil
+	}
+	a.http.SetRoot(renderer.Dir(workspace))
+
+	msg := fmt.Sprintf("Spinloop noticed the job is done. Open %s", catalogURL(a.http))
 	return &mcp.CallToolResult{
 		Content: []mcp.Content{&mcp.TextContent{Text: msg}},
 	}, nil, nil

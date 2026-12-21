@@ -28,6 +28,13 @@
         <p>{{.Status.Error}}</p>
       </article>
     {{end}}
+    {{if eq .Status.State "done"}}
+      <article class="status-banner done">
+        <strong>Primary agent finished</strong>
+        <p>{{if and .Status.Title .Status.Message}}{{.Status.Title}} — {{.Status.Message}}{{else if .Status.Title}}{{.Status.Title}}{{else if .Status.Message}}{{.Status.Message}}{{else}}The coding job is finished.{{end}}</p>
+      </article>
+    {{end}}
+    <div id="job-status"></div>
     <section class="catalog" id="list">
       {{if .Articles}}
         {{range .Articles}}
@@ -54,19 +61,49 @@
     </section>
   </main>
   <script>
-    let last = "";
+    let lastManifest = "";
+    function statusBanner(status) {
+      if (!status || !status.state) return null;
+      const banner = document.createElement("article");
+      banner.className = "status-banner " + status.state;
+      const strong = document.createElement("strong");
+      const p = document.createElement("p");
+      if (status.state === "generating") {
+        strong.textContent = "Writing " + (status.title || "");
+        p.textContent = "The explanation is still rendering.";
+      } else if (status.state === "error") {
+        strong.textContent = "Could not generate " + (status.title || "");
+        p.textContent = status.error || "";
+      } else if (status.state === "done") {
+        strong.textContent = "Primary agent finished";
+        const parts = [];
+        if (status.title) parts.push(status.title);
+        if (status.message) parts.push(status.message);
+        p.textContent = parts.join(" — ") || "The coding job is finished.";
+      } else {
+        return null;
+      }
+      banner.append(strong, p);
+      return banner;
+    }
     async function refresh() {
       try {
         const [manifestRes, statusRes] = await Promise.all([
           fetch("/manifest.json", { cache: "no-store" }),
           fetch("/status.json", { cache: "no-store" }),
         ]);
+        if (statusRes.ok) {
+          const mount = document.getElementById("job-status");
+          if (mount) {
+            mount.replaceChildren();
+            const banner = statusBanner(await statusRes.json());
+            if (banner) mount.append(banner);
+          }
+        }
         if (!manifestRes.ok) return;
         const manifest = await manifestRes.text();
-        const status = statusRes.ok ? await statusRes.text() : "";
-        const text = manifest + "\n" + status;
-        if (!last) { last = text; return; }
-        if (text !== last) location.reload();
+        if (!lastManifest) { lastManifest = manifest; return; }
+        if (manifest !== lastManifest) { lastManifest = manifest; }
       } catch (_) {}
     }
     setInterval(refresh, 2000);

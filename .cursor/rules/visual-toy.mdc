@@ -7,6 +7,7 @@ Use this when the user asks you to design, build, or refactor a function, API en
 2. The moment planning is done, call `render_visual_toy`.
 3. Do not write or edit the main code until that tool returns.
 4. After it returns, start implementing immediately. Do not wait for the page to finish generating.
+5. When the coding job is finished, call `notify_job_done` once with `title` and `workspace_path`.
 
 ## Tool args
 - `title`: short feature or function name

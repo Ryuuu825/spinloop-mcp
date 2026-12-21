@@ -179,7 +179,11 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write(renderer.RefreshEmbeddedCSS(raw, string(ui.CSS())))
+		page := renderer.RefreshEmbeddedCSS(raw, string(ui.CSS()))
+		if name != "index.html" {
+			page = renderer.InjectArticleStatus(page)
+		}
+		_, _ = w.Write(page)
 		return
 	}
 	http.ServeFile(w, r, path)
@@ -301,18 +305,33 @@ func waitingPage() string {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="refresh" content="2">
   <title>Spinloop</title>
   <style>` + string(ui.CSS()) + `</style>
 </head>
 <body>
+  <nav class="container-fluid">
+    <ul><li><strong class="brand">Spinloop</strong></li></ul>
+    <ul><li><a href="/settings">Settings</a></li></ul>
+  </nav>
   <main class="container">
-    <article>
+    <article class="waiting-card">
       <h1>Spinloop is waiting</h1>
       <p>The first explanation page will land here.</p>
       <p><a href="/settings">Open settings</a></p>
     </article>
   </main>
+  <script>
+    async function watchCatalog() {
+      try {
+        const res = await fetch("/manifest.json", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = JSON.parse(await res.text());
+        if (Array.isArray(data) ? data.length : (data.workspaces || []).length) location.replace("/");
+      } catch (_) {}
+    }
+    setInterval(watchCatalog, 2000);
+    watchCatalog();
+  </script>
 </body>
 </html>`
 }
