@@ -18,6 +18,7 @@ type Page struct {
 	Title   string
 	Summary string
 	Body    template.HTML
+	Files   []string
 }
 
 type CatalogPage struct {
@@ -41,6 +42,10 @@ var (
 )
 
 func RenderArticle(title, summary, fragment string) ([]byte, error) {
+	return RenderArticleFiles(title, summary, fragment, nil)
+}
+
+func RenderArticleFiles(title, summary, fragment string, files []string) ([]byte, error) {
 	body, err := SanitizeFragment(fragment)
 	if err != nil {
 		return nil, err
@@ -53,6 +58,7 @@ func RenderArticle(title, summary, fragment string) ([]byte, error) {
 		Title:   title,
 		Summary: clipText(summary, 280),
 		Body:    body,
+		Files:   cleanArticleFiles(files),
 	}
 	var buf bytes.Buffer
 	if err := t.ExecuteTemplate(&buf, "article.html", page); err != nil {

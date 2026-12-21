@@ -27,6 +27,14 @@
         <header class="page-head">
           <h1>{{.Title}}</h1>
         </header>
+        {{if .Files}}
+        <section class="note-files">
+          <h2>Files</h2>
+          <ul>
+            {{range .Files}}<li><code>{{.}}</code></li>{{end}}
+          </ul>
+        </section>
+        {{end}}
         <article class="explain">
           {{.Body}}
         </article>

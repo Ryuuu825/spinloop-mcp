@@ -213,14 +213,14 @@ func (a *app) generate(workspace, title, summary string, files []string) {
 	ctx, cancel := context.WithTimeout(context.Background(), a.cfg.Get().Timeout)
 	defer cancel()
 
-	excerpts := renderer.ReadContextFiles(workspace, files)
+	excerpts, used := renderer.ReadContext(workspace, files)
 	raw, err := a.llm.CompleteJSON(ctx, prompts.System(), prompts.User(title, summary, excerpts), "waiting_note", prompts.NoteSchema())
 	if err != nil {
 		a.failGenerate(workspace, title, "llm", err)
 		return
 	}
 
-	html, err := renderNote(title, summary, raw)
+	html, err := renderNote(title, summary, raw, used)
 	if err != nil {
 		log.Printf("render failed, retrying once: %v", err)
 		raw, retryErr := a.llm.CompleteJSON(ctx, prompts.System(), prompts.RetryUser(title, summary, excerpts, raw), "waiting_note", prompts.NoteSchema())
@@ -228,14 +228,14 @@ func (a *app) generate(workspace, title, summary string, files []string) {
 			a.failGenerate(workspace, title, "llm", retryErr)
 			return
 		}
-		html, err = renderNote(title, summary, raw)
+		html, err = renderNote(title, summary, raw, used)
 		if err != nil {
 			a.failGenerate(workspace, title, "render", err)
 			return
 		}
 	}
 
-	article, err := a.archive.WriteToy(workspace, articleStyle, title, summary, html)
+	article, err := a.archive.WriteToyFiles(workspace, articleStyle, title, summary, html, used)
 	if err != nil {
 		a.failGenerate(workspace, title, "write", err)
 		return
@@ -243,12 +243,12 @@ func (a *app) generate(workspace, title, summary string, files []string) {
 	log.Printf("wrote %s", article.Filename)
 }
 
-func renderNote(title, summary, raw string) ([]byte, error) {
+func renderNote(title, summary, raw string, files []string) ([]byte, error) {
 	fragment, err := renderer.NoteFragment(raw)
 	if err != nil {
 		return nil, err
 	}
-	return renderer.RenderArticle(title, summary, fragment)
+	return renderer.RenderArticleFiles(title, summary, fragment, files)
 }
 
 func (a *app) failGenerate(workspace, title, stage string, err error) {

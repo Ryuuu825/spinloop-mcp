@@ -15,17 +15,24 @@ const (
 )
 
 func ReadContextFiles(workspace string, files []string) string {
+	excerpts, _ := ReadContext(workspace, files)
+	return excerpts
+}
+
+func ReadContext(workspace string, files []string) (string, []string) {
 	if len(files) == 0 {
-		return ""
+		return "", nil
 	}
 	root, err := filepath.Abs(workspace)
 	if err != nil {
-		return ""
+		return "", nil
 	}
 
 	var b strings.Builder
 	used := 0
 	count := 0
+	kept := make([]string, 0, len(files))
+	seen := map[string]bool{}
 	for _, raw := range files {
 		if count >= maxContextFiles || used >= maxContextTotal {
 			break
@@ -53,11 +60,21 @@ func ReadContextFiles(workspace string, files []string) string {
 		if len(data) > remain {
 			data = data[:remain]
 		}
-		fmt.Fprintf(&b, "--- %s ---\n%s\n\n", rel, strings.TrimSpace(string(data)))
+		shown := filepath.ToSlash(rel)
+		if filepath.IsAbs(rel) {
+			if relToRoot, relErr := filepath.Rel(root, path); relErr == nil {
+				shown = filepath.ToSlash(relToRoot)
+			}
+		}
+		fmt.Fprintf(&b, "--- %s ---\n%s\n\n", shown, strings.TrimSpace(string(data)))
 		used += len(data)
 		count++
+		if !seen[shown] {
+			kept = append(kept, shown)
+			seen[shown] = true
+		}
 	}
-	return strings.TrimSpace(b.String())
+	return strings.TrimSpace(b.String()), kept
 }
 
 func safeJoin(root, rel string) (string, error) {

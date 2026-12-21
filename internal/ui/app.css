@@ -287,6 +287,43 @@ main.article-page {
   max-width: none;
 }
 
+.note-files {
+  margin: 0 0 .75rem;
+  padding: .7rem .85rem .75rem;
+  border: 1px solid var(--spin-line);
+  border-radius: .85rem;
+  background: var(--spin-card);
+}
+
+.note-files h2 {
+  margin: 0 0 .4rem;
+  font-size: .78rem;
+  letter-spacing: -0.02em;
+  color: var(--spin-muted);
+  font-weight: 700;
+}
+
+.note-files ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: .25rem;
+}
+
+.note-files li {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.note-files code {
+  font-size: .8rem;
+  color: var(--spin-ink);
+  background: transparent;
+  padding: 0;
+}
+
 .prompt-panel {
   position: sticky;
   top: 3.5rem;

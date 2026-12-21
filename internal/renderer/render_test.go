@@ -262,6 +262,53 @@ func TestReadContextFilesRejectsEscape(t *testing.T) {
 	if strings.Contains(got, "secret") {
 		t.Fatalf("escaped path was read: %s", got)
 	}
+	_, used := ReadContext(workspace, []string{"../secret.txt", "ok.go", ".env", "missing.go"})
+	if len(used) != 1 || used[0] != "ok.go" {
+		t.Fatalf("used files %v", used)
+	}
+}
+
+func TestRenderArticleShowsUsedFiles(t *testing.T) {
+	html, err := RenderArticleFiles("Token refresh", "Rotate the refresh token.", `<p>Refresh happens on the server.</p>`, []string{"internal/auth.go", "cmd/spinloop/main.go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(html)
+	for _, want := range []string{`class="note-files"`, "internal/auth.go", "cmd/spinloop/main.go"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("article missing %q", want)
+		}
+	}
+	plain, err := RenderArticle("Token refresh", "Rotate the refresh token.", `<p>Refresh happens on the server.</p>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(plain), `class="note-files"`) {
+		t.Fatal("article without files still shows the file list")
+	}
+}
+
+func TestWriteToyStoresUsedFiles(t *testing.T) {
+	workspace := t.TempDir()
+	archive := &Archive{}
+	html, err := RenderArticleFiles("Token refresh", "sample summary", `<p>Keep this note.</p>`, []string{"ok.go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	article, err := archive.WriteToyFiles(workspace, "article", "Token refresh", "sample summary", html, []string{"ok.go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(article.Files) != 1 || article.Files[0] != "ok.go" {
+		t.Fatalf("article files %#v", article.Files)
+	}
+	articles, _, err := ReadCatalog(Dir(workspace))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(articles) != 1 || len(articles[0].Files) != 1 || articles[0].Files[0] != "ok.go" {
+		t.Fatalf("catalog files %#v", articles)
+	}
 }
 
 func TestEmptyManifestIsArray(t *testing.T) {

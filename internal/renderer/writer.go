@@ -15,13 +15,14 @@ import (
 )
 
 type Article struct {
-	ID        string `json:"id"`
-	Filename  string `json:"filename"`
-	Legacy    string `json:"legacy,omitempty"`
-	Title     string `json:"title"`
-	Style     string `json:"style"`
-	Summary   string `json:"summary"`
-	CreatedAt string `json:"created_at"`
+	ID        string   `json:"id"`
+	Filename  string   `json:"filename"`
+	Legacy    string   `json:"legacy,omitempty"`
+	Title     string   `json:"title"`
+	Style     string   `json:"style"`
+	Summary   string   `json:"summary"`
+	CreatedAt string   `json:"created_at"`
+	Files     []string `json:"files,omitempty"`
 }
 
 var (
@@ -46,6 +47,10 @@ func Dir(workspace string) string {
 }
 
 func (a *Archive) WriteToy(workspace, style, title, summary string, html []byte) (Article, error) {
+	return a.WriteToyFiles(workspace, style, title, summary, html, nil)
+}
+
+func (a *Archive) WriteToyFiles(workspace, style, title, summary string, html []byte, files []string) (Article, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
@@ -73,6 +78,7 @@ func (a *Archive) WriteToy(workspace, style, title, summary string, html []byte)
 		Style:     style,
 		Summary:   clipText(summary, 140),
 		CreatedAt: now.Format(time.RFC3339),
+		Files:     cleanArticleFiles(files),
 	}
 	articles = append([]Article{article}, articles...)
 	if loadStatus(dir).State != "done" {
@@ -566,4 +572,24 @@ func atomicWrite(path string, data []byte) error {
 		return err
 	}
 	return os.Rename(tmpName, path)
+}
+
+func cleanArticleFiles(files []string) []string {
+	if len(files) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(files))
+	seen := map[string]bool{}
+	for _, raw := range files {
+		rel := strings.TrimSpace(raw)
+		if rel == "" || seen[rel] {
+			continue
+		}
+		out = append(out, rel)
+		seen[rel] = true
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }

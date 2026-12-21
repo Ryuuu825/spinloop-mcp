@@ -51,7 +51,7 @@ Tool: `render_visual_toy`
 - `title`: short name of the function or feature
 - `summary`: raw task handoff; a short summary is enough
 - `workspace_path`: absolute path of the current project
-- `files`: optional relative paths the secondary model may read
+- `files`: optional relative paths the secondary model may read. The article lists the files that were actually read.
 
 Tool: `notify_job_done`
 
