@@ -345,6 +345,53 @@ func WriteNextPrompt(dir, text string) error {
 	return atomicWrite(path, []byte(text))
 }
 
+type PromptTurn struct {
+	Original string `json:"original"`
+	Revised  string `json:"revised"`
+}
+
+const nextPromptChatFile = "next-prompt-chat.json"
+
+func ReadPromptChat(dir string) ([]PromptTurn, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, nextPromptChatFile))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return []PromptTurn{}, nil
+		}
+		return nil, err
+	}
+	var turns []PromptTurn
+	if err := json.Unmarshal(raw, &turns); err != nil {
+		return []PromptTurn{}, nil
+	}
+	if turns == nil {
+		return []PromptTurn{}, nil
+	}
+	return turns, nil
+}
+
+func AppendPromptChat(dir string, turn PromptTurn) ([]PromptTurn, error) {
+	turns, err := ReadPromptChat(dir)
+	if err != nil {
+		return nil, err
+	}
+	turns = append(turns, turn)
+	if len(turns) > 20 {
+		turns = turns[len(turns)-20:]
+	}
+	raw, err := json.MarshalIndent(turns, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	if err := atomicWrite(filepath.Join(dir, nextPromptChatFile), raw); err != nil {
+		return nil, err
+	}
+	return turns, nil
+}
+
 func ArticleContext(dir, key string) (string, string, error) {
 	articles, err := loadManifest(dir)
 	if err != nil {

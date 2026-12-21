@@ -457,8 +457,13 @@ func (s *Server) handleNextPrompt(w http.ResponseWriter, r *http.Request, dir st
 			http.Error(w, "could not read prompt", http.StatusInternalServerError)
 			return
 		}
+		chat, err := renderer.ReadPromptChat(dir)
+		if err != nil {
+			http.Error(w, "could not read prompt", http.StatusInternalServerError)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_ = json.NewEncoder(w).Encode(map[string]string{"prompt": prompt})
+		_ = json.NewEncoder(w).Encode(map[string]any{"prompt": prompt, "chat": chat})
 	case http.MethodPost:
 		r.Body = http.MaxBytesReader(w, r.Body, 40<<10)
 		var payload struct {
@@ -530,8 +535,19 @@ func (s *Server) handleRevisePrompt(w http.ResponseWriter, r *http.Request, dir 
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	chat, err := renderer.AppendPromptChat(dir, renderer.PromptTurn{Original: payload.Prompt, Revised: revised})
+	if err != nil {
+		http.Error(w, "could not save revise chat", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(map[string]string{"prompt": revised})
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"original": payload.Prompt,
+		"revised":  revised,
+		"prompt":   revised,
+		"chat":     chat,
+		"title":    title,
+	})
 }
 
 func fillArticleContext(dir, articleID, title, article string) (string, string) {

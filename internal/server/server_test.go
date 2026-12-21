@@ -353,6 +353,9 @@ func TestServesMermaidAndWalkthroughGraph(t *testing.T) {
 	if !strings.Contains(text, `class="watch-list"`) || !strings.Contains(text, "舊檔唔好即刻刪") {
 		t.Fatalf("article missing watch-out cards: %s", text)
 	}
+	if !strings.Contains(text, `id="next-prompt"`) || !strings.Contains(text, `class="article-layout"`) {
+		t.Fatalf("article missing prompt revise panel: %s", text)
+	}
 }
 
 func TestNextPromptSaveAndLoad(t *testing.T) {
@@ -450,16 +453,21 @@ func TestReviseNextPromptUsesSecondaryModel(t *testing.T) {
 	if resp.StatusCode != 200 || !strings.Contains(string(body), "secondary model") {
 		t.Fatalf("revise status %d body %q", resp.StatusCode, body)
 	}
+	if !strings.Contains(string(body), `"original":"revise this textarea"`) || !strings.Contains(string(body), `"revised":`) {
+		t.Fatalf("revise chat missing original or revised: %s", body)
+	}
 	if !strings.Contains(reviser.gotUser, "revise this textarea") || !strings.Contains(reviser.gotUser, "Token refresh") || !strings.Contains(reviser.gotUser, "Keep this note.") {
 		t.Fatalf("reviser missing draft context: %q", reviser.gotUser)
 	}
 
 	reviser.gotUser = ""
+	articleID := ""
 	articles, _, err := renderer.ReadCatalog(renderer.Dir(workspace))
 	if err != nil || len(articles) == 0 {
 		t.Fatal("missing article")
 	}
-	fallback, err := http.Post(s.URL()+"/w/"+id+"/next-prompt/revise", "application/json", strings.NewReader(`{"prompt":"revise again","article_id":"`+articles[0].ID+`"}`))
+	articleID = articles[0].ID
+	fallback, err := http.Post(s.URL()+"/w/"+id+"/next-prompt/revise", "application/json", strings.NewReader(`{"prompt":"revise again","article_id":"`+articleID+`"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -469,6 +477,13 @@ func TestReviseNextPromptUsesSecondaryModel(t *testing.T) {
 	}
 	if !strings.Contains(reviser.gotUser, "Token refresh") || !strings.Contains(reviser.gotUser, "Keep this note.") {
 		t.Fatalf("server did not fill article context: %q", reviser.gotUser)
+	}
+	saved, err := renderer.ReadNextPrompt(renderer.Dir(workspace))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved != "Make the next prompt panel send Revise to the secondary model." {
+		t.Fatalf("saved revised prompt %q", saved)
 	}
 }
 

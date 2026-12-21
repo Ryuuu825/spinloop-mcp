@@ -5,8 +5,9 @@ import "strings"
 const promptPanelHTML = `<aside class="prompt-panel">
       <header class="prompt-head">
         <h2>Next prompt</h2>
-        <p>Secondary model revises the draft with this article as context.</p>
+        <p>Secondary chat revises the draft with this article as context.</p>
       </header>
+      <div id="prompt-chat" class="prompt-chat"></div>
       <textarea id="next-prompt" rows="10" placeholder="Write a draft. Revise sends it to the secondary LLM."></textarea>
       <div class="prompt-actions">
         <span id="prompt-status" class="muted"></span>
@@ -22,9 +23,45 @@ const promptPanelScript = `<script>
       if (parts[0] === "w" && parts[1]) return "/w/" + parts[1] + "/next-prompt";
       return "/next-prompt";
     }
+    function articleID() {
+      const parts = location.pathname.split("/").filter(Boolean);
+      return (parts[parts.length - 1] || "").replace(/\.html$/, "");
+    }
     function setPromptStatus(text) {
       const mount = document.getElementById("prompt-status");
       if (mount) mount.textContent = text || "";
+    }
+    function articleContext() {
+      const title = document.querySelector(".page-head h1");
+      const article = document.querySelector("article.explain");
+      return {
+        title: title ? title.textContent.trim() : "",
+        article: article ? article.innerText.trim() : "",
+        article_id: articleID()
+      };
+    }
+    function renderPromptChat(chat) {
+      const mount = document.getElementById("prompt-chat");
+      if (!mount) return;
+      mount.replaceChildren();
+      (chat || []).forEach(function (turn) {
+        const wrap = document.createElement("div");
+        wrap.className = "prompt-turn";
+        wrap.append(promptBubble("You", turn.original || ""), promptBubble("Secondary", turn.revised || ""));
+        mount.append(wrap);
+      });
+      const last = mount.lastElementChild;
+      if (last) last.scrollIntoView({ block: "nearest" });
+    }
+    function promptBubble(label, text) {
+      const item = document.createElement("article");
+      item.className = "prompt-msg " + (label === "You" ? "you" : "model");
+      const strong = document.createElement("strong");
+      strong.textContent = label;
+      const p = document.createElement("p");
+      p.textContent = text;
+      item.append(strong, p);
+      return item;
     }
     async function loadNextPrompt() {
       const box = document.getElementById("next-prompt");
@@ -34,6 +71,7 @@ const promptPanelScript = `<script>
         if (!res.ok) return;
         const data = await res.json();
         box.value = data.prompt || "";
+        renderPromptChat(data.chat || []);
       } catch (_) {}
     }
     async function saveNextPrompt() {
@@ -51,20 +89,11 @@ const promptPanelScript = `<script>
         setPromptStatus("Could not save");
       }
     }
-    function articleContext() {
-      const title = document.querySelector(".page-head h1");
-      const article = document.querySelector("article.explain");
-      const parts = location.pathname.split("/").filter(Boolean);
-      return {
-        title: title ? title.textContent.trim() : "",
-        article: article ? article.innerText.trim() : "",
-        article_id: (parts[parts.length - 1] || "").replace(/\.html$/, "")
-      };
-    }
     async function reviseNextPrompt() {
       const box = document.getElementById("next-prompt");
       const button = document.getElementById("prompt-revise");
       if (!box) return;
+      const original = box.value;
       setPromptStatus("Revising…");
       if (button) button.disabled = true;
       try {
@@ -72,14 +101,15 @@ const promptPanelScript = `<script>
         const res = await fetch(nextPromptURL() + "/revise", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt: box.value, title: ctx.title, article: ctx.article, article_id: ctx.article_id })
+          body: JSON.stringify({ prompt: original, title: ctx.title, article: ctx.article, article_id: ctx.article_id })
         });
         if (!res.ok) {
           setPromptStatus("Could not revise");
           return;
         }
         const data = await res.json();
-        box.value = data.prompt || "";
+        renderPromptChat(data.chat || [{ original: data.original || original, revised: data.revised || data.prompt || "" }]);
+        box.value = "";
         setPromptStatus("Revised");
       } catch (_) {
         setPromptStatus("Could not revise");
@@ -89,8 +119,10 @@ const promptPanelScript = `<script>
     }
     async function copyNextPrompt() {
       const box = document.getElementById("next-prompt");
+      const last = document.querySelector("#prompt-chat .prompt-msg.model:last-of-type p");
+      const text = (box && box.value.trim()) ? box.value : (last ? last.textContent : "");
       try {
-        await navigator.clipboard.writeText(box ? box.value : "");
+        await navigator.clipboard.writeText(text);
         setPromptStatus("Copied");
       } catch (_) {
         if (box) box.select();

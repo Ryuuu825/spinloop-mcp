@@ -36,94 +36,6 @@ func TestRenderArticle(t *testing.T) {
 	}
 }
 
-func TestDoneStatusVisibleOnCatalog(t *testing.T) {
-	workspace := t.TempDir()
-	archive := &Archive{}
-	if err := archive.SetStatus(workspace, Status{
-		State:   "done",
-		Title:   "Job done notification",
-		Message: "The coding agent finished.",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	html, err := os.ReadFile(filepath.Join(Dir(workspace), "index.html"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(html)
-	if !strings.Contains(text, "Primary agent finished") {
-		t.Fatalf("missing done banner: %s", text)
-	}
-	if !strings.Contains(text, "Job done notification") {
-		t.Fatalf("missing job title: %s", text)
-	}
-	if strings.Contains(text, "is done") {
-		t.Fatalf("banner still says the feature is done: %s", text)
-	}
-	if strings.Contains(text, "location.reload") || strings.Contains(text, `http-equiv="refresh"`) {
-		t.Fatal("catalog should update status without a full page reload")
-	}
-	if !strings.Contains(text, `fetch("/manifest.json"`) {
-		t.Fatal("catalog should poll manifest.json")
-	}
-}
-
-func TestInjectArticleStatus(t *testing.T) {
-	old := []byte(`<!DOCTYPE html><html><body><main class="container"><h1>Old note</h1></main></body></html>`)
-	got := string(InjectArticleStatus(old))
-	if !strings.Contains(got, `id="job-status"`) {
-		t.Fatalf("missing injected status mount: %s", got)
-	}
-	if !strings.Contains(got, `status.json`) {
-		t.Fatalf("missing injected status poller: %s", got)
-	}
-	again := string(InjectArticleStatus([]byte(got)))
-	if strings.Count(again, `id="job-status"`) != 1 {
-		t.Fatalf("injected twice: %s", again)
-	}
-	stale := []byte(`<html><body><main class="container"><div id="job-status"></div></main><script>function renderJobStatus(){ strong.textContent = (status.title || "Job") + " is done"; }</script></body></html>`)
-	refreshed := string(InjectArticleStatus(stale))
-	if strings.Contains(refreshed, `" is done"`) {
-		t.Fatalf("stale done banner script remained: %s", refreshed)
-	}
-	if !strings.Contains(refreshed, "Primary agent finished") {
-		t.Fatalf("current done banner script missing: %s", refreshed)
-	}
-}
-
-func TestWriteKeepsDoneStatus(t *testing.T) {
-	workspace := t.TempDir()
-	archive := &Archive{}
-	if err := archive.SetStatus(workspace, Status{State: "done", Title: "Keep me"}); err != nil {
-		t.Fatal(err)
-	}
-	html, err := RenderArticle("Token refresh", "sample summary", `<p>Short note.</p>`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := archive.WriteToy(workspace, "article", "Token refresh", "sample summary", html); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(filepath.Join(Dir(workspace), "status.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(raw), `"state": "done"`) {
-		t.Fatalf("done status was cleared: %s", raw)
-	}
-}
-
-func TestRefreshEmbeddedCSS(t *testing.T) {
-	old := []byte(`<html><head><style>old-css</style></head><body>note</body></html>`)
-	got := string(RefreshEmbeddedCSS(old, "new-css"))
-	if !strings.Contains(got, "<style>new-css</style>") {
-		t.Fatalf("css not refreshed: %s", got)
-	}
-	if strings.Contains(got, "old-css") {
-		t.Fatalf("old css remained: %s", got)
-	}
-}
-
 func TestGraphifyWalkthrough(t *testing.T) {
 	got := GraphifyWalkthrough(`<h2>怎麼走</h2><ol><li>讀 cookie</li><li>過期就刷新</li><li>寫回 session</li></ol>`)
 	if !strings.Contains(got, `class="mermaid"`) || !strings.Contains(got, "flowchart TD") {
@@ -316,13 +228,13 @@ func TestEmptyManifestIsArray(t *testing.T) {
 	}
 }
 
-func TestStatusVisibleOnCatalog(t *testing.T) {
+func TestDoneStatusVisibleOnCatalog(t *testing.T) {
 	workspace := t.TempDir()
 	archive := &Archive{}
 	if err := archive.SetStatus(workspace, Status{
-		State: "error",
-		Title: "Tool call test",
-		Error: "missing x-opencode-session",
+		State:   "done",
+		Title:   "Job done notification",
+		Message: "The coding agent finished.",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -331,11 +243,43 @@ func TestStatusVisibleOnCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(html)
-	if !strings.Contains(text, "Could not generate Tool call test") {
-		t.Fatalf("missing error banner: %s", text)
+	if !strings.Contains(text, "Primary agent finished") {
+		t.Fatalf("missing done banner: %s", text)
 	}
-	if !strings.Contains(text, "missing x-opencode-session") {
-		t.Fatalf("missing error text: %s", text)
+	if !strings.Contains(text, "Job done notification") {
+		t.Fatalf("missing job title: %s", text)
+	}
+	if strings.Contains(text, "is done") {
+		t.Fatalf("banner still says the feature is done: %s", text)
+	}
+	if strings.Contains(text, "location.reload") || strings.Contains(text, `http-equiv="refresh"`) {
+		t.Fatal("catalog should update status without a full page reload")
+	}
+	if !strings.Contains(text, `fetch("/manifest.json"`) {
+		t.Fatal("catalog should poll manifest.json")
+	}
+}
+
+func TestInjectArticleStatus(t *testing.T) {
+	old := []byte(`<!DOCTYPE html><html><body><main class="container"><h1>Old note</h1></main></body></html>`)
+	got := string(InjectArticleStatus(old))
+	if !strings.Contains(got, `id="job-status"`) {
+		t.Fatalf("missing injected status mount: %s", got)
+	}
+	if !strings.Contains(got, `status.json`) {
+		t.Fatalf("missing injected status poller: %s", got)
+	}
+	again := string(InjectArticleStatus([]byte(got)))
+	if strings.Count(again, `id="job-status"`) != 1 {
+		t.Fatalf("injected twice: %s", again)
+	}
+	stale := []byte(`<html><body><main class="container"><div id="job-status"></div></main><script>function renderJobStatus(){ strong.textContent = (status.title || "Job") + " is done"; }</script></body></html>`)
+	refreshed := string(InjectArticleStatus(stale))
+	if strings.Contains(refreshed, `" is done"`) {
+		t.Fatalf("stale done banner script remained: %s", refreshed)
+	}
+	if !strings.Contains(refreshed, "Primary agent finished") {
+		t.Fatalf("current done banner script missing: %s", refreshed)
 	}
 }
 
@@ -365,13 +309,22 @@ func TestGroupedCatalogShowsWorkspacePanel(t *testing.T) {
 func TestEnsurePromptPanel(t *testing.T) {
 	old := `<html><body><main class="container"><div id="job-status"></div><header class="page-head"><h1>Old note</h1></header><article class="explain"><p>Hi</p></article></main></body></html>`
 	got := EnsurePromptPanel(old)
-	for _, want := range []string{`class="container article-page"`, `class="article-layout"`, `id="next-prompt"`, `id="prompt-revise"`, "reviseNextPrompt", "Next prompt"} {
+	for _, want := range []string{`class="container article-page"`, `class="article-layout"`, `id="next-prompt"`, `id="prompt-chat"`, `id="prompt-revise"`, "reviseNextPrompt", "Next prompt"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("prompt panel missing %q: %s", want, got)
 		}
 	}
 	if strings.Count(got, `id="next-prompt"`) != 1 {
 		t.Fatalf("prompt panel injected twice: %s", got)
+	}
+	again := EnsurePromptPanel(got)
+	if strings.Count(again, `id="next-prompt"`) != 1 || strings.Count(again, "function loadNextPrompt") != 1 || strings.Count(again, `id="prompt-revise"`) != 1 {
+		t.Fatalf("prompt panel was not idempotent: %s", again)
+	}
+	stale := `<html><body><main class="container article-page"><div class="article-layout"><aside class="prompt-panel"><textarea id="next-prompt"></textarea><button id="prompt-save">Save</button></aside></div></main><script>function loadNextPrompt(){}</script></body></html>`
+	upgraded := EnsurePromptPanel(stale)
+	if !strings.Contains(upgraded, `id="prompt-revise"`) || !strings.Contains(upgraded, "reviseNextPrompt") {
+		t.Fatalf("stale prompt panel was not upgraded: %s", upgraded)
 	}
 }
 
@@ -396,5 +349,61 @@ func TestNextPromptFile(t *testing.T) {
 	}
 	if got != "" {
 		t.Fatalf("empty prompt remained: %q", got)
+	}
+}
+
+func TestRefreshEmbeddedCSS(t *testing.T) {
+	old := []byte(`<html><head><style>old-css</style></head><body>note</body></html>`)
+	got := string(RefreshEmbeddedCSS(old, "new-css"))
+	if !strings.Contains(got, "<style>new-css</style>") {
+		t.Fatalf("css not refreshed: %s", got)
+	}
+	if strings.Contains(got, "old-css") {
+		t.Fatalf("old css remained: %s", got)
+	}
+}
+
+func TestWriteKeepsDoneStatus(t *testing.T) {
+	workspace := t.TempDir()
+	archive := &Archive{}
+	if err := archive.SetStatus(workspace, Status{State: "done", Title: "Keep me"}); err != nil {
+		t.Fatal(err)
+	}
+	html, err := RenderArticle("Token refresh", "sample summary", `<p>Short note.</p>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := archive.WriteToy(workspace, "article", "Token refresh", "sample summary", html); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(Dir(workspace), "status.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"state": "done"`) {
+		t.Fatalf("done status was cleared: %s", raw)
+	}
+}
+
+func TestStatusVisibleOnCatalog(t *testing.T) {
+	workspace := t.TempDir()
+	archive := &Archive{}
+	if err := archive.SetStatus(workspace, Status{
+		State: "error",
+		Title: "Tool call test",
+		Error: "missing x-opencode-session",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	html, err := os.ReadFile(filepath.Join(Dir(workspace), "index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(html)
+	if !strings.Contains(text, "Could not generate Tool call test") {
+		t.Fatalf("missing error banner: %s", text)
+	}
+	if !strings.Contains(text, "missing x-opencode-session") {
+		t.Fatalf("missing error text: %s", text)
 	}
 }
