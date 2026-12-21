@@ -1,10 +1,13 @@
 package renderer
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -12,12 +15,19 @@ import (
 )
 
 type Article struct {
+	ID        string `json:"id"`
 	Filename  string `json:"filename"`
+	Legacy    string `json:"legacy,omitempty"`
 	Title     string `json:"title"`
 	Style     string `json:"style"`
 	Summary   string `json:"summary"`
 	CreatedAt string `json:"created_at"`
 }
+
+var (
+	articleIDPattern  = regexp.MustCompile(`^[0-9a-f]{12}$`)
+	legacyNamePattern = regexp.MustCompile(`^\d{8}-\d{6}-.+\.html$`)
+)
 
 type Status struct {
 	State   string `json:"state"`
@@ -50,12 +60,14 @@ func (a *Archive) WriteToy(workspace, style, title, summary string, html []byte)
 	}
 
 	now := time.Now()
-	filename := uniqueName(dir, fmt.Sprintf("%s-%s-%s.html", now.Format("20060102-150405"), style, Slug(title)))
+	id := newArticleID(dir, articles)
+	filename := id + ".html"
 	if err := atomicWrite(filepath.Join(dir, filename), html); err != nil {
 		return Article{}, err
 	}
 
 	article := Article{
+		ID:        id,
 		Filename:  filename,
 		Title:     title,
 		Style:     style,
@@ -96,24 +108,32 @@ func (a *Archive) DeleteFromDir(dir, filename string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	if !ValidArticleName(filename) {
-		return fmt.Errorf("invalid article filename")
-	}
-	if err := os.Remove(filepath.Join(dir, filename)); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-
 	articles, err := loadManifest(dir)
 	if err != nil {
 		return err
 	}
+	target, ok := FindArticle(articles, filename)
+	if !ok {
+		if !ValidArticleName(filename) && !ValidArticleID(filename) {
+			return fmt.Errorf("invalid article filename")
+		}
+		target = Article{Filename: articleFileName(filename)}
+	}
+	if err := os.Remove(filepath.Join(dir, target.Filename)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+
 	kept := make([]Article, 0, len(articles))
 	for _, article := range articles {
-		if article.Filename != filename {
+		if article.ID != target.ID && article.Filename != target.Filename {
 			kept = append(kept, article)
 		}
 	}
 	return writeCatalog(dir, kept)
+}
+
+func ValidArticleID(id string) bool {
+	return articleIDPattern.MatchString(id)
 }
 
 func ValidArticleName(name string) bool {
@@ -121,6 +141,112 @@ func ValidArticleName(name string) bool {
 		return false
 	}
 	return strings.HasSuffix(name, ".html")
+}
+
+func articleFileName(name string) string {
+	if ValidArticleID(name) {
+		return name + ".html"
+	}
+	return name
+}
+
+func FindArticle(articles []Article, key string) (Article, bool) {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return Article{}, false
+	}
+	trimmed := strings.TrimSuffix(key, ".html")
+	for _, article := range articles {
+		if article.ID == key || article.ID == trimmed || article.Filename == key || article.Filename == trimmed+".html" || article.Legacy == key {
+			return article, true
+		}
+	}
+	return Article{}, false
+}
+
+func (a *Archive) EnsureArticleIDs(dir string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	articles, err := loadManifest(dir)
+	if err != nil {
+		return err
+	}
+	changed := false
+	for i, article := range articles {
+		next, did, err := assignArticleID(dir, articles, article)
+		if err != nil {
+			return err
+		}
+		if did {
+			articles[i] = next
+			changed = true
+		} else {
+			articles[i] = next
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return writeCatalog(dir, articles)
+}
+
+func assignArticleID(dir string, articles []Article, article Article) (Article, bool, error) {
+	changed := false
+	if article.ID == "" {
+		base := strings.TrimSuffix(article.Filename, ".html")
+		if ValidArticleID(base) {
+			article.ID = base
+		} else {
+			article.ID = newArticleID(dir, articles)
+		}
+		changed = true
+	}
+	want := article.ID + ".html"
+	if article.Filename == want {
+		return article, changed, nil
+	}
+	if article.Filename != "" && !legacyNamePattern.MatchString(article.Filename) {
+		return article, changed, nil
+	}
+	if article.Filename != "" {
+		oldPath := filepath.Join(dir, article.Filename)
+		newPath := filepath.Join(dir, want)
+		if _, err := os.Stat(newPath); os.IsNotExist(err) {
+			if err := os.Rename(oldPath, newPath); err != nil && !os.IsNotExist(err) {
+				return article, changed, err
+			}
+		}
+		if article.Legacy == "" {
+			article.Legacy = article.Filename
+		}
+	}
+	article.Filename = want
+	return article, true, nil
+}
+
+func newArticleID(dir string, articles []Article) string {
+	used := map[string]bool{}
+	for _, article := range articles {
+		if article.ID != "" {
+			used[article.ID] = true
+		}
+		used[strings.TrimSuffix(article.Filename, ".html")] = true
+	}
+	for i := 0; i < 20; i++ {
+		var raw [6]byte
+		if _, err := rand.Read(raw[:]); err != nil {
+			break
+		}
+		id := hex.EncodeToString(raw[:])
+		if used[id] {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, id+".html")); os.IsNotExist(err) {
+			return id
+		}
+	}
+	return hex.EncodeToString([]byte(fmt.Sprintf("%d", time.Now().UnixNano())))[:12]
 }
 
 func (a *Archive) EnsureCatalog(workspace string) error {
@@ -185,6 +311,14 @@ func loadStatus(dir string) Status {
 	return status
 }
 
+func ReadCatalog(dir string) ([]Article, Status, error) {
+	articles, err := loadManifest(dir)
+	if err != nil {
+		return nil, Status{}, err
+	}
+	return articles, loadStatus(dir), nil
+}
+
 func loadManifest(dir string) ([]Article, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
 	if err != nil {
@@ -217,7 +351,12 @@ func scanArticles(dir string) ([]Article, error) {
 		if entry.IsDir() || name == "index.html" || !strings.HasSuffix(name, ".html") {
 			continue
 		}
+		id := ""
+		if ValidArticleID(strings.TrimSuffix(name, ".html")) {
+			id = strings.TrimSuffix(name, ".html")
+		}
 		articles = append(articles, Article{
+			ID:        id,
 			Filename:  name,
 			Title:     strings.TrimSuffix(name, ".html"),
 			Style:     "",
@@ -225,22 +364,6 @@ func scanArticles(dir string) ([]Article, error) {
 		})
 	}
 	return articles, nil
-}
-
-func uniqueName(dir, name string) string {
-	path := filepath.Join(dir, name)
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		return name
-	}
-	ext := filepath.Ext(name)
-	base := strings.TrimSuffix(name, ext)
-	for i := 2; i < 1000; i++ {
-		candidate := fmt.Sprintf("%s-%d%s", base, i, ext)
-		if _, err := os.Stat(filepath.Join(dir, candidate)); os.IsNotExist(err) {
-			return candidate
-		}
-	}
-	return fmt.Sprintf("%s-%d%s", base, time.Now().UnixNano(), ext)
 }
 
 func atomicWrite(path string, data []byte) error {

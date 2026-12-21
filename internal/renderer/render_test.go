@@ -185,6 +185,12 @@ func TestArchiveWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !ValidArticleID(article.ID) || article.Filename != article.ID+".html" {
+		t.Fatalf("article key %#v", article)
+	}
+	if strings.Contains(article.Filename, "token-refresh") || strings.Contains(article.Filename, "article-") {
+		t.Fatalf("filename still uses a title slug: %s", article.Filename)
+	}
 	if _, err := os.Stat(filepath.Join(Dir(workspace), article.Filename)); err != nil {
 		t.Fatal(err)
 	}
@@ -197,6 +203,48 @@ func TestArchiveWrite(t *testing.T) {
 	}
 	if strings.Count(string(raw), article.Filename) != 1 {
 		t.Fatalf("manifest duplicated %s: %s", article.Filename, raw)
+	}
+}
+
+func TestEnsureArticleIDsMigratesLegacyNames(t *testing.T) {
+	workspace := t.TempDir()
+	dir := Dir(workspace)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	legacy := "20261219-221133-article-flow-graph.html"
+	if err := os.WriteFile(filepath.Join(dir, legacy), []byte("<html>old</html>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	raw := []byte(`[{"filename":"` + legacy + `","title":"Flow graph","style":"article","summary":"old","created_at":"2026-12-19T22:11:33+08:00"}]`)
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	archive := &Archive{}
+	if err := archive.EnsureArticleIDs(dir); err != nil {
+		t.Fatal(err)
+	}
+	articles, _, err := ReadCatalog(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(articles) != 1 || !ValidArticleID(articles[0].ID) {
+		t.Fatalf("migrated %#v", articles)
+	}
+	if articles[0].Filename != articles[0].ID+".html" {
+		t.Fatalf("filename %s", articles[0].Filename)
+	}
+	if _, err := os.Stat(filepath.Join(dir, articles[0].Filename)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, legacy)); !os.IsNotExist(err) {
+		t.Fatalf("legacy file still present: %v", err)
+	}
+	if articles[0].Legacy != legacy {
+		t.Fatalf("legacy path not kept: %#v", articles[0])
+	}
+	if _, ok := FindArticle(articles, legacy); !ok {
+		t.Fatal("legacy filename should still resolve")
 	}
 }
 

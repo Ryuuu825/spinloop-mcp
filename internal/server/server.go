@@ -162,6 +162,9 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if renderer.ValidArticleID(name) {
+		name = name + ".html"
+	}
 	path := filepath.Join(root, name)
 	if _, err := os.Stat(path); err != nil {
 		if name == "index.html" {
@@ -296,7 +299,7 @@ func safeName(name string) bool {
 	if name == "" || strings.Contains(name, "..") || strings.ContainsAny(name, `/\`) {
 		return false
 	}
-	return strings.HasSuffix(name, ".html") || name == "manifest.json" || name == "status.json"
+	return strings.HasSuffix(name, ".html") || renderer.ValidArticleID(name) || name == "manifest.json" || name == "status.json"
 }
 
 func waitingPage() string {
