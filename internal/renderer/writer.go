@@ -30,12 +30,21 @@ var (
 	legacyNamePattern = regexp.MustCompile(`^\d{8}-\d{6}-.+\.html$`)
 )
 
+type Recap struct {
+	Changed  []string `json:"changed"`
+	Files    []string `json:"files"`
+	Leftover string   `json:"leftover,omitempty"`
+}
+
 type Status struct {
-	State   string `json:"state"`
-	Title   string `json:"title,omitempty"`
-	Style   string `json:"style,omitempty"`
-	Error   string `json:"error,omitempty"`
-	Message string `json:"message,omitempty"`
+	State      string `json:"state"`
+	Title      string `json:"title,omitempty"`
+	Style      string `json:"style,omitempty"`
+	Error      string `json:"error,omitempty"`
+	Message    string `json:"message,omitempty"`
+	RecapState string `json:"recap_state,omitempty"`
+	RecapError string `json:"recap_error,omitempty"`
+	Recap      *Recap `json:"recap,omitempty"`
 }
 
 type Archive struct {
@@ -301,6 +310,12 @@ func writeStatus(dir string, status Status) error {
 	}
 	status.Error = clipText(status.Error, 240)
 	status.Message = clipText(status.Message, 240)
+	status.RecapError = clipText(status.RecapError, 240)
+	if status.Recap != nil {
+		status.Recap.Changed = clipLines(status.Recap.Changed, 6, 180)
+		status.Recap.Files = cleanArticleFiles(status.Recap.Files)
+		status.Recap.Leftover = clipText(status.Recap.Leftover, 220)
+	}
 	raw, err := json.MarshalIndent(status, "", "  ")
 	if err != nil {
 		return err
@@ -572,6 +587,35 @@ func atomicWrite(path string, data []byte) error {
 		return err
 	}
 	return os.Rename(tmpName, path)
+}
+
+func LatestArticle(dir string) (Article, bool) {
+	articles, err := loadManifest(dir)
+	if err != nil || len(articles) == 0 {
+		return Article{}, false
+	}
+	return articles[0], true
+}
+
+func clipLines(lines []string, maxItems, maxRunes int) []string {
+	if len(lines) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(lines))
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		out = append(out, clipText(line, maxRunes))
+		if len(out) >= maxItems {
+			break
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func cleanArticleFiles(files []string) []string {

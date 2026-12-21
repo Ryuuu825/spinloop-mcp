@@ -195,6 +195,44 @@ main.container {
 .status-banner.error { border-left-color: #b42318; }
 .status-banner.done { border-left-color: #0f7b3a; }
 
+.job-recap {
+  margin: 0 0 .85rem;
+  padding: .6rem .75rem .7rem;
+  border: 1px solid #c5ced6;
+  border-radius: 2px;
+  background: #ffffff;
+}
+
+.job-recap h2 {
+  margin: 0 0 .35rem;
+  font-size: .78rem;
+  letter-spacing: 0;
+  color: var(--spin-muted);
+}
+
+.job-recap ul {
+  margin: 0;
+  padding: 0 0 0 1.05rem;
+}
+
+.job-recap li {
+  margin: 0 0 .2rem;
+  font-size: .88rem;
+  line-height: 1.45;
+}
+
+.job-recap-files,
+.job-recap-leftover,
+.job-recap .muted {
+  margin: .35rem 0 0;
+  font-size: .8rem;
+}
+
+.job-recap-files {
+  color: var(--spin-muted);
+  overflow-wrap: anywhere;
+}
+
 .note-card {
   display: grid;
   gap: .4rem;

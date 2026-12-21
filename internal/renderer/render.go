@@ -100,6 +100,59 @@ const articleStatusSnippet = `<script>
       }
       banner.append(strong, p);
       mount.append(banner);
+      if (status.state === "done") mount.append(renderRecap(status));
+    }
+    function renderRecap(status) {
+      const card = document.createElement("article");
+      card.className = "job-recap";
+      const heading = document.createElement("h2");
+      heading.textContent = "Recap";
+      card.append(heading);
+      if (status.recap_state === "generating") {
+        const p = document.createElement("p");
+        p.className = "muted";
+        p.textContent = "Writing a short recap of what landed.";
+        card.append(p);
+        return card;
+      }
+      if (status.recap_state === "error") {
+        const p = document.createElement("p");
+        p.className = "muted";
+        p.textContent = status.recap_error || "Could not write the recap.";
+        card.append(p);
+        return card;
+      }
+      const recap = status.recap || {};
+      const changed = recap.changed || [];
+      if (changed.length) {
+        const list = document.createElement("ul");
+        changed.forEach(function (line) {
+          const item = document.createElement("li");
+          item.textContent = line;
+          list.append(item);
+        });
+        card.append(list);
+      }
+      const files = recap.files || [];
+      if (files.length) {
+        const filesWrap = document.createElement("p");
+        filesWrap.className = "job-recap-files";
+        filesWrap.textContent = files.join(" · ");
+        card.append(filesWrap);
+      }
+      if (recap.leftover) {
+        const leftover = document.createElement("p");
+        leftover.className = "job-recap-leftover";
+        leftover.textContent = recap.leftover;
+        card.append(leftover);
+      }
+      if (!changed.length && !files.length && !recap.leftover) {
+        const p = document.createElement("p");
+        p.className = "muted";
+        p.textContent = "No recap yet.";
+        card.append(p);
+      }
+      return card;
     }
     async function refreshStatus() {
       try {

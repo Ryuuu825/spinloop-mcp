@@ -31,6 +31,9 @@ func TestRenderArticle(t *testing.T) {
 	if !strings.Contains(text, `status.json`) {
 		t.Fatal("article should poll status.json")
 	}
+	if !strings.Contains(text, "renderRecap") {
+		t.Fatal("article should render a done recap")
+	}
 	if !strings.Contains(text, `id="next-prompt"`) {
 		t.Fatal("missing next prompt textarea")
 	}
@@ -255,7 +258,7 @@ func TestReadContextFilesRejectsEscape(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(workspace, "ok.go"), []byte("package demo\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got := ReadContextFiles(workspace, []string{"../secret.txt", "ok.go", ".env"})
+	got, _ := ReadContext(workspace, []string{"../secret.txt", "ok.go", ".env"})
 	if !strings.Contains(got, "package demo") {
 		t.Fatalf("missing allowed file: %s", got)
 	}
@@ -378,6 +381,9 @@ func TestInjectArticleStatus(t *testing.T) {
 	}
 	if !strings.Contains(refreshed, "Primary agent finished") {
 		t.Fatalf("current done banner script missing: %s", refreshed)
+	}
+	if !strings.Contains(refreshed, "renderRecap") {
+		t.Fatalf("current recap script missing: %s", refreshed)
 	}
 }
 

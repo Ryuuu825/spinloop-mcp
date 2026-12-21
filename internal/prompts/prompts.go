@@ -100,6 +100,66 @@ func NoteSchema() map[string]any {
 	}
 }
 
+func RecapSystem() string {
+	return `You write a short done recap for a software engineer after a coding job finishes.
+
+## Voice
+- Write in casual Hong Kong Cantonese. Keep file names, APIs, and identifiers in English.
+- Stay strictly faithful to the provided title, summary, git diff, and file excerpts. If context is thin, say only what is known.
+
+## Output Schema (Return raw JSON only)
+{
+  "changed": ["1 short sentence about what actually changed"],
+  "files": ["relative/path.go"],
+  "leftover": "What is still unfinished, or empty string if nothing is left"
+}
+
+## Content Rules
+- "changed": 1 to 4 short bullets. Describe landed work, not the original plan.
+- "files": only paths that appear in the diff, status, or file excerpts.
+- "leftover": one short sentence, or "" if the job looks finished.
+- Do not invent files, tests, or follow-up tasks that the evidence does not support.
+
+Remember: output valid JSON only.`
+}
+
+func RecapUser(title, summary, articleTitle, files, diff string) string {
+	var b strings.Builder
+	b.WriteString("<title>\n")
+	b.WriteString(strings.TrimSpace(title))
+	b.WriteString("\n</title>\n\n<summary>\n")
+	if strings.TrimSpace(summary) == "" {
+		b.WriteString("(none)\n")
+	} else {
+		b.WriteString(strings.TrimSpace(summary))
+		b.WriteString("\n")
+	}
+	b.WriteString("</summary>\n\n<article_title>\n")
+	if strings.TrimSpace(articleTitle) == "" {
+		b.WriteString("(none)\n")
+	} else {
+		b.WriteString(strings.TrimSpace(articleTitle))
+		b.WriteString("\n")
+	}
+	b.WriteString("</article_title>\n")
+	if strings.TrimSpace(files) != "" {
+		b.WriteString("\n<file_excerpts>\n")
+		b.WriteString(strings.TrimSpace(files))
+		b.WriteString("\n</file_excerpts>\n")
+	}
+	if strings.TrimSpace(diff) != "" {
+		b.WriteString("\n<git_diff>\n")
+		b.WriteString(strings.TrimSpace(diff))
+		b.WriteString("\n</git_diff>\n")
+	}
+	b.WriteString("\n只根據以上已知內容寫 recap。直接回傳純 JSON，不要加 markdown 標記。")
+	return b.String()
+}
+
+func RecapRetryUser(title, summary, articleTitle, files, diff, previous string) string {
+	return fmt.Sprintf("%s\n\nThe previous reply was not valid recap JSON:\n%s\n\nReturn only the JSON object.", RecapUser(title, summary, articleTitle, files, diff), clip(previous, 400))
+}
+
 func ReviseSystem() string {
 	return `You are a prompt editor. Rewrite the user's draft so it reads clearly for a coding agent.
 

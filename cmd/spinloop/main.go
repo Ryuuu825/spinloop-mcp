@@ -197,16 +197,90 @@ func (a *app) notifyJobDone(ctx context.Context, req *mcp.CallToolRequest, args 
 	if err := config.RegisterWorkspace(workspace); err != nil {
 		log.Printf("workspace register failed: %v", err)
 	}
-	status := renderer.Status{State: "done", Title: title, Style: articleStyle, Message: summary}
+	status := renderer.Status{State: "done", Title: title, Style: articleStyle, Message: summary, RecapState: "generating"}
 	if err := a.archive.SetStatus(workspace, status); err != nil {
 		return toolError("could not write done status"), nil, nil
 	}
 	a.http.SetRoot(renderer.Dir(workspace))
+	go a.generateRecap(workspace, title, summary)
 
 	msg := fmt.Sprintf("Spinloop noticed the job is done. Open %s", catalogURL(a.http))
 	return &mcp.CallToolResult{
 		Content: []mcp.Content{&mcp.TextContent{Text: msg}},
 	}, nil, nil
+}
+
+func (a *app) generateRecap(workspace, title, summary string) {
+	ctx, cancel := context.WithTimeout(context.Background(), a.cfg.Get().Timeout)
+	defer cancel()
+
+	dir := renderer.Dir(workspace)
+	articleTitle := ""
+	fileList := []string{}
+	if article, ok := renderer.LatestArticle(dir); ok {
+		articleTitle = article.Title
+		fileList = article.Files
+	}
+	excerpts, _ := renderer.ReadContext(workspace, fileList)
+	diff := renderer.WorkspaceDiff(workspace)
+
+	raw, err := a.llm.CompleteJSON(ctx, prompts.RecapSystem(), prompts.RecapUser(title, summary, articleTitle, excerpts, diff), "job_recap", renderer.RecapSchema())
+	if err != nil {
+		a.failRecap(workspace, title, summary, err)
+		return
+	}
+	recap, err := renderer.ParseRecap(raw)
+	if err != nil {
+		log.Printf("recap parse failed, retrying once: %v", err)
+		raw, retryErr := a.llm.CompleteJSON(ctx, prompts.RecapSystem(), prompts.RecapRetryUser(title, summary, articleTitle, excerpts, diff, raw), "job_recap", renderer.RecapSchema())
+		if retryErr != nil {
+			a.failRecap(workspace, title, summary, retryErr)
+			return
+		}
+		recap, err = renderer.ParseRecap(raw)
+		if err != nil {
+			a.failRecap(workspace, title, summary, err)
+			return
+		}
+	}
+	if !a.recapStillCurrent(workspace, title) {
+		return
+	}
+	if err := a.archive.SetStatus(workspace, renderer.Status{
+		State:      "done",
+		Title:      title,
+		Style:      articleStyle,
+		Message:    summary,
+		RecapState: "ready",
+		Recap:      &recap,
+	}); err != nil {
+		log.Printf("recap status write failed: %v", err)
+	}
+}
+
+func (a *app) failRecap(workspace, title, summary string, err error) {
+	log.Printf("recap failed: %v", err)
+	if !a.recapStillCurrent(workspace, title) {
+		return
+	}
+	if statusErr := a.archive.SetStatus(workspace, renderer.Status{
+		State:      "done",
+		Title:      title,
+		Style:      articleStyle,
+		Message:    summary,
+		RecapState: "error",
+		RecapError: err.Error(),
+	}); statusErr != nil {
+		log.Printf("recap status write failed: %v", statusErr)
+	}
+}
+
+func (a *app) recapStillCurrent(workspace, title string) bool {
+	_, status, err := renderer.ReadCatalog(renderer.Dir(workspace))
+	if err != nil {
+		return false
+	}
+	return status.State == "done" && status.Title == title && status.RecapState == "generating"
 }
 
 func (a *app) generate(workspace, title, summary string, files []string) {

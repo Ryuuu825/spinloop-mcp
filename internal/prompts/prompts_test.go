@@ -44,6 +44,21 @@ func TestRevisePromptEditor(t *testing.T) {
 	}
 }
 
+func TestRecapPromptShape(t *testing.T) {
+	got := RecapSystem()
+	for _, want := range []string{`"changed"`, `"files"`, `"leftover"`, "casual Hong Kong Cantonese", "valid JSON only"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("recap system prompt missing %q", want)
+		}
+	}
+	user := RecapUser("Done recap", "Show files touched.", "Short recap", "main.go excerpt", "diff --git a/main.go")
+	for _, want := range []string{"<title>\nDone recap\n</title>", "<git_diff>", "<file_excerpts>", "直接回傳純 JSON"} {
+		if !strings.Contains(user, want) {
+			t.Fatalf("recap user prompt missing %q in %q", want, user)
+		}
+	}
+}
+
 func TestSystemNoteShape(t *testing.T) {
 	got := System()
 	for _, want := range []string{`"what"`, `"mermaid"`, `"why"`, `"warnings"`, "casual Hong Kong Cantonese", "valid JSON only"} {

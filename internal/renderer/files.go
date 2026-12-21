@@ -14,11 +14,6 @@ const (
 	maxContextTotal     = 24 << 10
 )
 
-func ReadContextFiles(workspace string, files []string) string {
-	excerpts, _ := ReadContext(workspace, files)
-	return excerpts
-}
-
 func ReadContext(workspace string, files []string) (string, []string) {
 	if len(files) == 0 {
 		return "", nil
