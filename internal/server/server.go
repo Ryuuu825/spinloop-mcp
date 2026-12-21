@@ -22,11 +22,17 @@ import (
 
 const portFallbackLimit = 32
 
+type settingsStore interface {
+	Get() config.Values
+	Path() string
+	Save(config.Values) error
+}
+
 type Server struct {
 	mu      sync.RWMutex
 	root    string
 	url     string
-	cfg     *config.Store
+	cfg     settingsStore
 	archive *renderer.Archive
 }
 
@@ -45,7 +51,7 @@ type settingsPage struct {
 	LivePort int
 }
 
-func New(cfg *config.Store) *Server {
+func New(cfg settingsStore) *Server {
 	return &Server{cfg: cfg}
 }
 
@@ -164,6 +170,16 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		http.NotFound(w, r)
+		return
+	}
+	if strings.HasSuffix(name, ".html") {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(renderer.RefreshEmbeddedCSS(raw, string(ui.CSS())))
 		return
 	}
 	http.ServeFile(w, r, path)
@@ -311,41 +327,71 @@ var settingsTmpl = template.Must(template.New("settings").Parse(`<!DOCTYPE html>
 </head>
 <body>
   <nav class="container-fluid">
-    <ul><li><a href="/">← Spinloop</a></li></ul>
-    <ul><li><strong class="brand">Settings</strong></li></ul>
+    <ul><li><a href="/"><strong class="brand">Spinloop</strong></a></li></ul>
+    <ul><li><a href="/">Catalog</a></li></ul>
   </nav>
-  <main class="container">
-    <article class="settings-card">
-      <h1>Model settings</h1>
-      <p class="hint">Saved to {{.Path}}. Leave a secret field blank to keep the current value. A port change takes effect after restart. Cursor MCP env values still win on the next launch.</p>
-      {{if .Saved}}<p><ins>Saved. New renders use these values now.</ins></p>{{end}}
-      {{if .Error}}<p><mark>{{.Error}}</mark></p>{{end}}
-      <form method="post" action="/settings">
-        <label>Base URL
-          <input name="base_url" value="{{.BaseURL}}" required>
-        </label>
-        <label>API key
-          <input name="api_key" type="password" placeholder="{{.APIKey}}" autocomplete="off">
-        </label>
-        <label>Model
-          <input name="model" value="{{.Model}}" required>
-        </label>
-        <label>Timeout (seconds)
-          <input name="timeout" type="number" min="1" value="{{.Timeout}}" required>
-        </label>
-        <label>Port
-          <input name="port" type="number" min="1" value="{{.Port}}" required>
-        </label>
-        <p class="hint">Catalog is currently on port {{.LivePort}}.</p>
-        <label>Cloudflare Access client ID
-          <input name="cf_id" value="{{.CFID}}">
-        </label>
-        <label>Cloudflare Access client secret
-          <input name="cf_secret" type="password" placeholder="{{.CFSecret}}" autocomplete="off">
-        </label>
-        <button type="submit">Save settings</button>
-      </form>
+  <main class="container settings-page">
+    <header class="hero">
+      <h1>Settings</h1>
+      <p>Model and access values.</p>
+    </header>
+    {{if .Saved}}
+    <article class="status-banner done">
+      <strong>Saved</strong>
+      <p>New renders use these values now.</p>
     </article>
+    {{end}}
+    {{if .Error}}
+    <article class="status-banner error">
+      <strong>Could not save</strong>
+      <p>{{.Error}}</p>
+    </article>
+    {{end}}
+    <form method="post" action="/settings" class="settings-form">
+      <article class="settings-card">
+        <header class="settings-head">
+          <h2>Model</h2>
+        </header>
+        <div class="settings-grid">
+          <label>Base URL
+            <input name="base_url" value="{{.BaseURL}}" required autocomplete="off">
+          </label>
+          <label>Model
+            <input name="model" value="{{.Model}}" required autocomplete="off">
+          </label>
+        </div>
+        <label>API key
+          <input name="api_key" type="password" placeholder="{{if .APIKey}}Leave blank to keep the saved key{{else}}Optional{{end}}" autocomplete="off">
+        </label>
+        <div class="settings-grid">
+          <label>Timeout
+            <input name="timeout" type="number" min="1" value="{{.Timeout}}" required>
+            <small>Seconds</small>
+          </label>
+          <label>Port
+            <input name="port" type="number" min="1" value="{{.Port}}" required>
+            <small>Live on {{.LivePort}}. Restart to apply.</small>
+          </label>
+        </div>
+      </article>
+      <article class="settings-card">
+        <header class="settings-head">
+          <h2>Cloudflare Access</h2>
+        </header>
+        <div class="settings-grid">
+          <label>Client ID
+            <input name="cf_id" value="{{.CFID}}" autocomplete="off">
+          </label>
+          <label>Client secret
+            <input name="cf_secret" type="password" placeholder="{{if .CFSecret}}Leave blank to keep saved{{else}}Optional{{end}}" autocomplete="off">
+          </label>
+        </div>
+      </article>
+      <div class="settings-actions">
+        <p>Blank secrets stay unchanged. MCP env still wins on next launch.</p>
+        <button type="submit">Save settings</button>
+      </div>
+    </form>
   </main>
 </body>
 </html>`))

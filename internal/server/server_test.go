@@ -10,7 +10,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"spinloop-mcp/internal/config"
 	"spinloop-mcp/internal/renderer"
 )
 
@@ -75,6 +77,72 @@ func TestDeleteArticle(t *testing.T) {
 		t.Fatalf("expected 400 for traversal, got %d", bad.StatusCode)
 	}
 }
+
+func TestSettingsPageLayout(t *testing.T) {
+	s := New(nil)
+	if err := s.Start(17932); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Get(s.URL() + "/settings")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 without a config store, got %d", resp.StatusCode)
+	}
+
+	store := &structStore{path: "/tmp/spinloop-settings-test.env"}
+	s = New(store)
+	if err := s.Start(17942); err != nil {
+		t.Fatal(err)
+	}
+	resp, err = http.Get(s.URL() + "/settings")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	text := string(body)
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	for _, want := range []string{
+		`class="settings-form"`,
+		`class="settings-card"`,
+		`Cloudflare Access`,
+		`class="settings-actions"`,
+		`name="base_url"`,
+		`name="api_key"`,
+		`name="cf_secret"`,
+		`Leave blank to keep the saved key`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("settings page missing %q", want)
+		}
+	}
+	if strings.Contains(text, `placeholder="••••`) {
+		t.Fatal("secret suffix is still shown in the placeholder")
+	}
+}
+
+type structStore struct {
+	path string
+}
+
+func (s *structStore) Get() config.Values {
+	return config.Values{
+		BaseURL: "http://example.test/v1",
+		APIKey:  "secret-key-value",
+		Model:   "test-model",
+		Timeout: 120 * time.Second,
+		Port:    7432,
+	}
+}
+
+func (s *structStore) Path() string { return s.path }
+
+func (s *structStore) Save(config.Values) error { return nil }
 
 func TestStartFallsBackWhenPortBusy(t *testing.T) {
 	holder, err := net.Listen("tcp", "127.0.0.1:0")

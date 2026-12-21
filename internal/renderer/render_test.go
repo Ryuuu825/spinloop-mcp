@@ -27,6 +27,17 @@ func TestRenderArticle(t *testing.T) {
 	}
 }
 
+func TestRefreshEmbeddedCSS(t *testing.T) {
+	old := []byte(`<html><head><style>old-css</style></head><body>note</body></html>`)
+	got := string(RefreshEmbeddedCSS(old, "new-css"))
+	if !strings.Contains(got, "<style>new-css</style>") {
+		t.Fatalf("css not refreshed: %s", got)
+	}
+	if strings.Contains(got, "old-css") {
+		t.Fatalf("old css remained: %s", got)
+	}
+}
+
 func TestSanitizeStripsScript(t *testing.T) {
 	got, err := SanitizeFragment(`<h2>Safe</h2><script>alert(1)</script><p onclick="x()">Hello</p>`)
 	if err != nil {

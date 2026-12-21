@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"embed"
 	"html/template"
+	"strings"
 	"sync"
 	"time"
 
@@ -49,6 +50,16 @@ func RenderArticle(title, summary, fragment string) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+func RefreshEmbeddedCSS(page []byte, css string) []byte {
+	html := string(page)
+	start := strings.Index(html, "<style>")
+	end := strings.Index(html, "</style>")
+	if start < 0 || end < 0 || end < start {
+		return page
+	}
+	return []byte(html[:start] + "<style>" + css + html[end:])
 }
 
 func RenderCatalog(articles []Article, status Status) ([]byte, error) {

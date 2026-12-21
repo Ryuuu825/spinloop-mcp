@@ -31,25 +31,25 @@
     <section class="catalog" id="list">
       {{if .Articles}}
         {{range .Articles}}
-          <div class="note-card">
+          <article class="note-card">
+            <div class="note-top">
+              <div class="meta">
+                <span class="chip">{{styleLabel .Style}}</span>
+                <span>{{formatTime .CreatedAt}}</span>
+              </div>
+              <form method="post" action="/delete" onsubmit="return confirm('Remove this article?')">
+                <input type="hidden" name="filename" value="{{.Filename}}">
+                <button type="submit" class="secondary outline remove-btn">Remove</button>
+              </form>
+            </div>
             <a class="toy-card" href="/{{.Filename}}">
-              <article>
-                <div class="meta">
-                  <span class="chip">{{styleLabel .Style}}</span>
-                  <span>{{formatTime .CreatedAt}}</span>
-                </div>
-                <h2>{{.Title}}</h2>
-                <p>{{.Summary}}</p>
-              </article>
+              <h2>{{.Title}}</h2>
+              <p>{{.Summary}}</p>
             </a>
-            <form method="post" action="/delete" onsubmit="return confirm('Remove this article?')">
-              <input type="hidden" name="filename" value="{{.Filename}}">
-              <button type="submit" class="secondary outline remove-btn">Remove</button>
-            </form>
-          </div>
+          </article>
         {{end}}
       {{else}}
-        <article>No notes yet. The next render will show up here.</article>
+        <article class="note-card">No notes yet. The next render will show up here.</article>
       {{end}}
     </section>
   </main>
