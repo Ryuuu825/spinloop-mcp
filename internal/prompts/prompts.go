@@ -26,8 +26,12 @@ flowchart TD
   B -->|不用| D[直接做完]
 </pre>
 <h2>注意</h2>
-<ul>
-<li>最多三點</li>
+<ul class="watch-list">
+<li>
+<strong>舊連結</strong>
+<p>即刻刪舊檔，舊書籤會 404。</p>
+<p>留 redirect，舊路徑仲開到。</p>
+</li>
 </ul>
 
 Hard limits:
@@ -35,7 +39,10 @@ Hard limits:
 - Node labels stay short, about 12 Chinese characters
 - Use a decision node only when the flow actually branches
 - No click, style, classDef, HTML, or markdown fences inside the diagram
-- 注意: 0 to 3 items; omit the whole 注意 section if there is nothing useful
+- 注意: 0 to 3 trap cards; omit the whole 注意 section if there is nothing useful
+- Each 注意 card has a short title, then the wrong move, then the safer move
+- Do not repeat a step that the 怎麼走 diagram already shows
+- No internal function names in 注意 unless the engineer must see them
 - Each line outside the diagram is one short sentence, about 20 Chinese characters if you can
 - No long paragraphs
 - No nested lists

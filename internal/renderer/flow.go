@@ -25,6 +25,7 @@ const mermaidSnippet = `<script src="/mermaid.min.js"></script>
 
 func PrepareArticle(page []byte) []byte {
 	htmlPage := GraphifyWalkthrough(string(page))
+	htmlPage = WatchifyNotes(htmlPage)
 	htmlPage = string(InjectArticleStatus([]byte(htmlPage)))
 	htmlPage = EnsureMermaid(htmlPage)
 	return []byte(htmlPage)

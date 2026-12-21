@@ -32,6 +32,7 @@ func SanitizeFragment(raw string) (template.HTML, error) {
 
 	cleaned := sanitizeHTML(fragment)
 	cleaned = GraphifyWalkthrough(cleaned)
+	cleaned = WatchifyNotes(cleaned)
 	if strings.TrimSpace(stripTags(cleaned)) == "" {
 		return "", fmt.Errorf("explanation fragment had no readable text")
 	}

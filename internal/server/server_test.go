@@ -313,7 +313,7 @@ func TestGroupedWorkspacesCatalog(t *testing.T) {
 func TestServesMermaidAndWalkthroughGraph(t *testing.T) {
 	isolateRegistry(t)
 	dir := t.TempDir()
-	article := []byte(`<!DOCTYPE html><html><body><main class="container"><article class="explain"><h2>怎麼走</h2><ol><li>讀 cookie</li><li>過期就刷新</li></ol></article></main></body></html>`)
+	article := []byte(`<!DOCTYPE html><html><body><main class="container"><article class="explain"><h2>怎麼走</h2><ol><li>讀 cookie</li><li>過期就刷新</li></ol><h2>注意</h2><ul><li>舊檔唔好即刻刪，留返 redirect</li></ul></article></main></body></html>`)
 	if err := os.WriteFile(filepath.Join(dir, "note.html"), article, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -348,6 +348,9 @@ func TestServesMermaidAndWalkthroughGraph(t *testing.T) {
 	}
 	if strings.Contains(text, "<ol>") {
 		t.Fatalf("walkthrough list remained: %s", text)
+	}
+	if !strings.Contains(text, `class="watch-list"`) || !strings.Contains(text, "舊檔唔好即刻刪") {
+		t.Fatalf("article missing watch-out cards: %s", text)
 	}
 }
 

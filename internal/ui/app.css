@@ -315,6 +315,49 @@ nav form {
   height: auto;
 }
 
+.explain ul.watch-list {
+  list-style: none;
+  margin: .2rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: .5rem;
+}
+
+.explain ul.watch-list li,
+.explain .watch-card {
+  list-style: none;
+}
+
+.explain .watch-card {
+  margin: 0;
+  padding: .55rem .7rem .6rem;
+  border: 1px solid #f1d0d4;
+  border-left: 4px solid #e11d48;
+  border-radius: .75rem;
+  background: #fff7f8;
+}
+
+.explain .watch-card strong {
+  display: block;
+  margin: 0 0 .2rem;
+  font-size: .82rem;
+  letter-spacing: -0.02em;
+}
+
+.explain .watch-card p {
+  margin: 0;
+  font-size: .9rem;
+  line-height: 1.45;
+}
+
+.explain .watch-bad {
+  color: #9f1239;
+}
+
+.explain .watch-good {
+  margin-top: .18rem;
+  color: #166534;
+}
 
 .settings-page {
   max-width: 40rem;

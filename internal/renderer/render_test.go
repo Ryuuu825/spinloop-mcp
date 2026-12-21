@@ -136,6 +136,27 @@ func TestGraphifyWalkthrough(t *testing.T) {
 	}
 }
 
+func TestWatchifyNotes(t *testing.T) {
+	got := WatchifyNotes(`<h2>注意</h2><ul><li>舊檔唔好即刻刪，留返 redirect</li><li>id 要唯一</li></ul>`)
+	if !strings.Contains(got, `class="watch-list"`) || !strings.Contains(got, `class="watch-card"`) {
+		t.Fatalf("plain notes not converted: %s", got)
+	}
+	if strings.Contains(got, "<ul><li>") || !strings.Contains(got, "舊檔唔好即刻刪") {
+		t.Fatalf("watch text missing: %s", got)
+	}
+	structured := WatchifyNotes(`<h2>注意</h2><ul class="watch-list"><li><strong>舊連結</strong><p>即刻刪舊檔，舊書籤會 404。</p><p>留 redirect，舊路徑仲開到。</p></li></ul>`)
+	if !strings.Contains(structured, `class="watch-bad"`) || !strings.Contains(structured, `class="watch-good"`) {
+		t.Fatalf("structured cards missing trap lines: %s", structured)
+	}
+	if !strings.Contains(structured, "舊連結") || !strings.Contains(structured, "留 redirect") {
+		t.Fatalf("structured card text missing: %s", structured)
+	}
+	titled := WatchifyNotes(`<h2>注意</h2><ul><li><strong>卡片數量</strong>：別硬湊三張，沒東西就整段拿掉。</li></ul>`)
+	if !strings.Contains(titled, "卡片數量") || !strings.Contains(titled, "別硬湊三張") {
+		t.Fatalf("titled leftover text missing: %s", titled)
+	}
+}
+
 func TestSanitizeStripsScript(t *testing.T) {
 	got, err := SanitizeFragment(`<h2>Safe</h2><script>alert(1)</script><p onclick="x()">Hello</p>`)
 	if err != nil {
