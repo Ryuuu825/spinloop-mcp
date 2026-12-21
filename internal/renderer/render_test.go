@@ -36,6 +36,37 @@ func TestRenderArticle(t *testing.T) {
 	}
 }
 
+func TestNoteFragmentRendersSections(t *testing.T) {
+	raw := "```json\n" + `{
+	  "what": "加一個 redirect，令舊路徑仲開到。",
+	  "mermaid": "flowchart TD\n  A[收到請求] --> B{係舊路徑?}\n  B -->|係| C[301 轉去新路徑]\n  B -->|唔係| D[正常處理]",
+	  "why": ["直接刪舊檔會搞到舊書籤 404。", "之後睇 log 先決定清唔清。"],
+	  "warnings": [{"title": "舊連結 404", "risk": "即刻刪舊 handler 會失效。", "safe": "留住 301 redirect。"}]
+	}` + "\n```"
+	fragment, err := NoteFragment(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	html, err := RenderArticle("Redirect", "Keep the old path.", fragment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(html)
+	intro := strings.Index(text, "<h2>在做什麼</h2>")
+	flow := strings.Index(text, "<h2>怎麼走</h2>")
+	explain := strings.Index(text, "<h2>解釋</h2>")
+	watch := strings.Index(text, "<h2>注意</h2>")
+	if intro < 0 || flow < intro || explain < flow || watch < explain {
+		t.Fatalf("rendered order intro=%d flow=%d explain=%d watch=%d", intro, flow, explain, watch)
+	}
+	if !strings.Contains(text, "加一個 redirect") || !strings.Contains(text, "flowchart TD") || !strings.Contains(text, "舊連結 404") {
+		t.Fatal("waiting note fields were dropped")
+	}
+	if strings.Contains(text, "click ") || strings.Contains(text, "```") {
+		t.Fatal("mermaid fence or click leaked into the page")
+	}
+}
+
 func TestLongerExplanationSurvives(t *testing.T) {
 	fragment := `<h2>在做什麼</h2><p>分開解釋同修訂。</p><h2>怎麼走</h2><pre class="mermaid">flowchart TD
 A[開始] --> B[寫筆記]</pre><h2>解釋</h2><p>開頭一句就夠掃一眼。</p><p>解釋先講點解，再講工程師要知嘅影響。</p><h2>注意</h2><ul class="watch-list"><li><strong>舊稿</strong><p>舊稿冇解釋段。</p><p>新稿先加，舊稿唔使重寫。</p></li></ul>`

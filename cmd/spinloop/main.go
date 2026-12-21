@@ -189,21 +189,21 @@ func (a *app) generate(workspace, title, summary string, files []string) {
 	defer cancel()
 
 	excerpts := renderer.ReadContextFiles(workspace, files)
-	raw, err := a.llm.CompleteText(ctx, prompts.System(), prompts.User(title, summary, excerpts))
+	raw, err := a.llm.CompleteJSON(ctx, prompts.System(), prompts.User(title, summary, excerpts), "waiting_note", prompts.NoteSchema())
 	if err != nil {
 		a.failGenerate(workspace, title, "llm", err)
 		return
 	}
 
-	html, err := renderer.RenderArticle(title, summary, raw)
+	html, err := renderNote(title, summary, raw)
 	if err != nil {
 		log.Printf("render failed, retrying once: %v", err)
-		raw, retryErr := a.llm.CompleteText(ctx, prompts.System(), prompts.RetryUser(title, summary, excerpts, raw))
+		raw, retryErr := a.llm.CompleteJSON(ctx, prompts.System(), prompts.RetryUser(title, summary, excerpts, raw), "waiting_note", prompts.NoteSchema())
 		if retryErr != nil {
 			a.failGenerate(workspace, title, "llm", retryErr)
 			return
 		}
-		html, err = renderer.RenderArticle(title, summary, raw)
+		html, err = renderNote(title, summary, raw)
 		if err != nil {
 			a.failGenerate(workspace, title, "render", err)
 			return
@@ -216,6 +216,14 @@ func (a *app) generate(workspace, title, summary string, files []string) {
 		return
 	}
 	log.Printf("wrote %s", article.Filename)
+}
+
+func renderNote(title, summary, raw string) ([]byte, error) {
+	fragment, err := renderer.NoteFragment(raw)
+	if err != nil {
+		return nil, err
+	}
+	return renderer.RenderArticle(title, summary, fragment)
 }
 
 func (a *app) failGenerate(workspace, title, stage string, err error) {

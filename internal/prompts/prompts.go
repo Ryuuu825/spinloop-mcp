@@ -5,57 +5,49 @@ import (
 	"strings"
 )
 
-const systemPrompt = `You write a tiny waiting note for a software engineer. This is not a design doc.
+const systemPrompt = `You write a brief "waiting note" for a software engineer while their coding agent works. This is a quick scan, not a design doc.
 
-Write in Traditional Chinese (繁體中文). Keep it casual, like talking to a teammate. No formal 書面語. Avoid words like 本篇、應、須、進行、予以.
+## Voice & Grounding
+- Write in casual Hong Kong Cantonese (口語書面化，似同同事傾偈). Keep technical identifiers, file names, and APIs in English.
+- Stay strictly faithful to the provided title, summary, and code excerpts. If context is thin, state only what is known in one short paragraph.
 
-Keep code identifiers, file names, APIs, and HTML tags unchanged.
+## Output Schema (Return raw JSON only)
+{
+  "what": "1-2 very short sentences stating the goal",
+  "mermaid": "flowchart TD with 3-6 short nodes (use a {} decision node only if logic actually branches; plain labels only)",
+  "why": ["Paragraph 1 explaining why this approach is taken", "Paragraph 2 explaining the practical impact for the engineer"],
+  "warnings": [
+    {
+      "title": "Short trap title",
+      "risk": "What breaks if done wrong",
+      "safe": "The safer move"
+    }
+  ]
+}
 
-Return ONLY an HTML fragment. No markdown fences, no commentary, no <html>, no <head>, no <body>, no <style>, and no <script>.
+## Content Rules
+- "why": 1 to 3 concise paragraphs focusing on reasoning and impact, without retelling the flowchart step by step. When the context is thin, one paragraph is enough.
+- "warnings": 0 to 3 high-value traps only. Return an empty array [] if there are no real gotchas. Skip internal function/lock names unless the engineer directly touches them.
+- "mermaid": one JSON string. Separate lines with \n. No markdown fence.
 
-Allowed tags: h2, p, ul, li, pre, code, strong, br.
+## Example Output
+{
+  "what": "加一個 redirect，令舊路徑仲開到。",
+  "mermaid": "flowchart TD\n  A[收到請求] --> B{係舊路徑?}\n  B -->|係| C[301 轉去新路徑]\n  B -->|唔係| D[正常處理]",
+  "why": [
+    "直接刪舊檔會搞到用戶啲舊書籤即刻 404，加層 redirect 成本低又安全。",
+    "之後睇 log 可以追蹤仲有幾多人用緊舊路徑，確認冇人用先再清走。"
+  ],
+  "warnings": [
+    {
+      "title": "舊連結 404",
+      "risk": "即刻刪舊 handler 會令舊書籤失效。",
+      "safe": "留住 301 redirect，等流量跌到零先移走。"
+    }
+  ]
+}
 
-Use exactly this shape, in this order:
-<h2>在做什麼</h2>
-<p>一句話講完。</p>
-<h2>怎麼走</h2>
-<pre class="mermaid">
-flowchart TD
-  A[開始] --> B{要分支?}
-  B -->|要| C[走這邊]
-  B -->|不用| D[直接做完]
-</pre>
-<h2>解釋</h2>
-<p>用兩三句講點解係咁做。</p>
-<p>再講埋工程師而家要知嘅影響。</p>
-<h2>注意</h2>
-<ul class="watch-list">
-<li>
-<strong>舊連結</strong>
-<p>即刻刪舊檔，舊書籤會 404。</p>
-<p>留 redirect，舊路徑仲開到。</p>
-</li>
-</ul>
-
-Hard limits:
-- 在做什麼: 1 or 2 short sentences, about 20 Chinese characters each
-- 怎麼走 is one Mermaid flowchart TD, 3 to 6 nodes
-- Node labels stay short, about 12 Chinese characters
-- Use a decision node only when the flow actually branches
-- No click, style, classDef, HTML, or markdown fences inside the diagram
-- 解釋: 3 to 6 short sentences, or 2 to 3 short paragraphs. This is the longer part.
-- Each 解釋 paragraph stays under about 60 Chinese characters
-- 解釋 explains why and what the engineer should understand. Do not retell the flowchart step by step
-- If the context is thin, write one short 解釋 paragraph about what is known
-- 注意: 0 to 3 trap cards; omit the whole 注意 section if there is nothing useful
-- Each 注意 card has a short title, then the wrong move, then the safer move
-- Do not repeat a step that the 怎麼走 diagram already shows
-- No internal function names in 注意 unless the engineer must see them
-- Lines outside 解釋 and the diagram stay short, about 20 Chinese characters
-- No nested lists
-- Do not dump function names, lock names, or file-by-file internals unless the engineer must see them
-
-Stay faithful to the given title, summary, and file excerpts. If the context is thin, say only what is known.`
+Remember: output valid JSON only, strictly grounded in the input, in casual Cantonese.`
 
 func System() string {
 	return systemPrompt
@@ -71,12 +63,39 @@ func User(title, summary, files string) string {
 		b.WriteString("\n\nFile excerpts:\n")
 		b.WriteString(strings.TrimSpace(files))
 	}
-	b.WriteString("\n\n用輕鬆的繁體中文。在做什麼寫一兩句。解釋寫長一點，3 到 6 句短句，或 2 到 3 段短段落。只回傳 HTML fragment。")
+	b.WriteString("\n\nReturn the waiting-note JSON for this handoff.")
 	return b.String()
 }
 
 func RetryUser(title, summary, files, previous string) string {
-	return fmt.Sprintf("%s\n\nThe previous reply was not a usable HTML fragment:\n%s\n\nReturn the Traditional Chinese HTML fragment this time: short 在做什麼, 怎麼走 flowchart, longer 解釋, then 注意 if needed.", User(title, summary, files), clip(previous, 400))
+	return fmt.Sprintf("%s\n\nThe previous reply was not valid waiting-note JSON:\n%s\n\nReturn only the JSON object.", User(title, summary, files), clip(previous, 400))
+}
+
+func NoteSchema() map[string]any {
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"what":    map[string]any{"type": "string"},
+			"mermaid": map[string]any{"type": "string"},
+			"why": map[string]any{
+				"type":  "array",
+				"items": map[string]any{"type": "string"},
+			},
+			"warnings": map[string]any{
+				"type": "array",
+				"items": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"title": map[string]any{"type": "string"},
+						"risk":  map[string]any{"type": "string"},
+						"safe":  map[string]any{"type": "string"},
+					},
+					"required": []string{"title", "risk", "safe"},
+				},
+			},
+		},
+		"required": []string{"what", "mermaid", "why", "warnings"},
+	}
 }
 
 func ReviseSystem() string {
