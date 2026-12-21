@@ -34,8 +34,8 @@ func TestRenderArticle(t *testing.T) {
 	if !strings.Contains(text, "renderRecap") {
 		t.Fatal("article should render a done recap")
 	}
-	if !strings.Contains(text, `id="next-prompt"`) {
-		t.Fatal("missing next prompt textarea")
+	if !strings.Contains(text, `id="prompt-revise"`) {
+		t.Fatal("missing revise panel")
 	}
 }
 
@@ -431,7 +431,7 @@ func TestGroupedCatalogShowsWorkspacePanel(t *testing.T) {
 func TestEnsurePromptPanel(t *testing.T) {
 	old := `<html><body><main class="container"><div id="job-status"></div><header class="page-head"><h1>Old note</h1></header><article class="explain"><p>Hi</p></article></main></body></html>`
 	got := EnsurePromptPanel(old)
-	for _, want := range []string{`class="container article-page"`, `class="article-layout"`, `id="next-prompt"`, `id="prompt-chat"`, `id="prompt-revise"`, "reviseNextPrompt", "Next prompt"} {
+	for _, want := range []string{`class="container article-page"`, `class="article-layout"`, `id="next-prompt"`, `id="prompt-chat"`, `id="prompt-revise"`, "reviseNextPrompt", ">Revise</h2>"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("prompt panel missing %q: %s", want, got)
 		}
@@ -447,30 +447,6 @@ func TestEnsurePromptPanel(t *testing.T) {
 	upgraded := EnsurePromptPanel(stale)
 	if !strings.Contains(upgraded, `id="prompt-revise"`) || !strings.Contains(upgraded, "reviseNextPrompt") {
 		t.Fatalf("stale prompt panel was not upgraded: %s", upgraded)
-	}
-}
-
-func TestNextPromptFile(t *testing.T) {
-	dir := t.TempDir()
-	if err := WriteNextPrompt(dir, "Please tighten the article layout."); err != nil {
-		t.Fatal(err)
-	}
-	got, err := ReadNextPrompt(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != "Please tighten the article layout." {
-		t.Fatalf("got %q", got)
-	}
-	if err := WriteNextPrompt(dir, "  "); err != nil {
-		t.Fatal(err)
-	}
-	got, err = ReadNextPrompt(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != "" {
-		t.Fatalf("empty prompt remained: %q", got)
 	}
 }
 

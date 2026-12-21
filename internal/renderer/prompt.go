@@ -4,7 +4,7 @@ import "strings"
 
 const promptPanelHTML = `<aside class="prompt-panel">
       <header class="prompt-head">
-        <h2>Next prompt</h2>
+        <h2>Revise</h2>
         <p>This article has its own revise session.</p>
       </header>
       <div id="prompt-chat" class="prompt-chat"></div>

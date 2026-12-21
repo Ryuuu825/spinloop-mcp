@@ -425,12 +425,8 @@ func TestNextPromptSaveAndLoad(t *testing.T) {
 	if other.StatusCode != 200 || strings.Contains(string(otherBody), "Revise the catalog copy.") {
 		t.Fatalf("other article leaked session: %s", otherBody)
 	}
-	saved, err := renderer.ReadNextPrompt(renderer.Dir(workspace))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if saved != "Revise the catalog copy." {
-		t.Fatalf("saved prompt %q", saved)
+	if _, err := os.Stat(filepath.Join(renderer.Dir(workspace), "next-prompt.txt")); !os.IsNotExist(err) {
+		t.Fatalf("save wrote next-prompt.txt: %v", err)
 	}
 }
 
@@ -503,12 +499,8 @@ func TestReviseNextPromptUsesSecondaryModel(t *testing.T) {
 	if !strings.Contains(reviser.gotUser, "Token refresh") || !strings.Contains(reviser.gotUser, "Keep this note.") {
 		t.Fatalf("server did not fill article context: %q", reviser.gotUser)
 	}
-	saved, err := renderer.ReadNextPrompt(renderer.Dir(workspace))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if saved != "Make the next prompt panel send Revise to the secondary model." {
-		t.Fatalf("saved revised prompt %q", saved)
+	if _, err := os.Stat(filepath.Join(renderer.Dir(workspace), "next-prompt.txt")); !os.IsNotExist(err) {
+		t.Fatalf("revise wrote next-prompt.txt: %v", err)
 	}
 
 	own, err := http.Get(s.URL() + "/w/" + id + "/next-prompt?article_id=" + articleID)
@@ -722,12 +714,8 @@ func TestStandaloneReviseDoesNotStoreSession(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(renderer.Dir(workspace), "revise")); !os.IsNotExist(err) {
 		t.Fatalf("standalone revise stored a session: %v", err)
 	}
-	saved, err := renderer.ReadNextPrompt(renderer.Dir(workspace))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if saved != "" {
-		t.Fatalf("standalone revise wrote next-prompt.txt: %q", saved)
+	if _, err := os.Stat(filepath.Join(renderer.Dir(workspace), "next-prompt.txt")); !os.IsNotExist(err) {
+		t.Fatalf("standalone revise wrote next-prompt.txt: %v", err)
 	}
 }
 

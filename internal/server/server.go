@@ -515,8 +515,8 @@ func (s *Server) handleNextPrompt(w http.ResponseWriter, r *http.Request, dir st
 			http.Error(w, "could not read prompt", http.StatusBadRequest)
 			return
 		}
-		if err := renderer.WriteNextPrompt(dir, payload.Prompt); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		if len(payload.Prompt) > 32<<10 {
+			http.Error(w, "prompt is too long", http.StatusBadRequest)
 			return
 		}
 		session := renderer.PromptSession{Prompt: payload.Prompt, Chat: []renderer.PromptTurn{}}
@@ -575,10 +575,6 @@ func (s *Server) handleRevisePrompt(w http.ResponseWriter, r *http.Request, dir 
 	if err != nil {
 		log.Printf("prompt revise failed: %v", err)
 		http.Error(w, "could not revise prompt", http.StatusBadGateway)
-		return
-	}
-	if err := renderer.WriteNextPrompt(dir, revised); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	chat := []renderer.PromptTurn{{Original: payload.Prompt, Revised: revised}}
@@ -976,7 +972,7 @@ var settingsTmpl = template.Must(template.New("settings").Parse(`<!DOCTYPE html>
         <div class="settings-grid">
           <label>Revise model
             <input name="revise_model" value="{{.ReviseModel}}" required autocomplete="off">
-            <small>Rewrites the next prompt.</small>
+            <small>Rewrites the draft.</small>
           </label>
           <label>Embed model
             <input name="embed_model" value="{{.EmbedModel}}" required autocomplete="off">
