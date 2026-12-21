@@ -30,6 +30,11 @@ func QueryEmbedText(query string) string {
 	return "Instruct: Retrieve Spinloop notes that match the search query\nQuery: " + query
 }
 
+func MapQueryEmbedText(query string) string {
+	query = strings.TrimSpace(query)
+	return "Instruct: Retrieve source excerpts from this workspace that answer the question\nQuery: " + query
+}
+
 func (c *Client) Embed(ctx context.Context, inputs []string) ([][]float32, error) {
 	if len(inputs) == 0 {
 		return nil, nil

@@ -19,10 +19,11 @@
       <h1>Session notes</h1>
       <p>Short explanation pages grouped by workspace. Open one and read while the main agent works.</p>
     </header>
-    <label class="catalog-search">
+    <form class="catalog-search" id="catalog-search-form">
       <span>Search notes</span>
       <input id="catalog-search" type="search" placeholder="Title, file, or meaning" autocomplete="off">
-    </label>
+      <button id="catalog-search-run" type="submit">Search</button>
+    </form>
     <p id="catalog-search-status" class="muted catalog-search-status"></p>
     <div id="catalog-root">
     {{if .Groups}}
@@ -37,7 +38,10 @@
                 <p>{{.Path}}</p>
               </div>
             </div>
-            <span class="workspace-count">{{len .Articles}} {{if eq (len .Articles) 1}}note{{else}}notes{{end}}</span>
+            <div class="workspace-actions">
+              <a class="workspace-map" href="/w/{{$id}}/map">Map</a>
+              <span class="workspace-count">{{len .Articles}} {{if eq (len .Articles) 1}}note{{else}}notes{{end}}</span>
+            </div>
           </header>
           {{if eq .Status.State "generating"}}
             <article class="status-banner generating">
@@ -135,8 +139,8 @@
   <script>
     let lastManifest = "";
     let lastGroups = [];
-    let searchTimer = 0;
     let searchSeq = 0;
+    let searchActive = false;
     function styleLabel(style) {
       return (!style || style === "article") ? "Explanation" : style;
     }
@@ -250,13 +254,19 @@
       });
       root.append(list);
     }
+    function clearSearch() {
+      searchActive = false;
+      searchSeq += 1;
+      setSearchStatus("");
+      renderGroups(lastGroups);
+    }
     async function runSearch() {
       const query = currentQuery();
       if (!query) {
-        setSearchStatus("");
-        renderGroups(lastGroups);
+        clearSearch();
         return;
       }
+      searchActive = true;
       const seq = ++searchSeq;
       setSearchStatus("Searching…");
       try {
@@ -281,7 +291,7 @@
     function renderGroups(groups) {
       const root = document.getElementById("catalog-root");
       if (!root) return;
-      if (currentQuery()) return;
+      if (searchActive) return;
       root.replaceChildren();
       if (!groups.length) {
         const empty = document.createElement("article");
@@ -309,10 +319,20 @@
         copy.append(name, path);
         title.append(mark, copy);
         const articles = group.articles || [];
+        const actions = document.createElement("div");
+        actions.className = "workspace-actions";
+        if (group.id) {
+          const map = document.createElement("a");
+          map.className = "workspace-map";
+          map.href = "/w/" + group.id + "/map";
+          map.textContent = "Map";
+          actions.append(map);
+        }
         const count = document.createElement("span");
         count.className = "workspace-count";
         count.textContent = articles.length + (articles.length === 1 ? " note" : " notes");
-        head.append(title, count);
+        actions.append(count);
+        head.append(title, actions);
         section.append(head);
         const banner = statusBanner(group.status);
         if (banner) section.append(banner);
@@ -339,18 +359,21 @@
         lastManifest = manifest;
         const data = JSON.parse(manifest);
         lastGroups = Array.isArray(data) ? [{ id: "", name: "Workspace", path: "", articles: data, status: null }] : (data.workspaces || []);
-        if (currentQuery()) {
-          runSearch();
-          return;
-        }
+        if (searchActive) return;
         renderGroups(lastGroups);
       } catch (_) {}
     }
+    const searchForm = document.getElementById("catalog-search-form");
     const searchBox = document.getElementById("catalog-search");
+    if (searchForm) {
+      searchForm.addEventListener("submit", function (event) {
+        event.preventDefault();
+        runSearch();
+      });
+    }
     if (searchBox) {
       searchBox.addEventListener("input", function () {
-        clearTimeout(searchTimer);
-        searchTimer = setTimeout(runSearch, 250);
+        if (!currentQuery()) clearSearch();
       });
     }
     setInterval(refresh, 2000);

@@ -95,6 +95,7 @@ func newApp() *app {
 	application.http.SetArchive(application.archive)
 	application.http.SetReviser(reviseClient{application.llm})
 	application.http.SetEmbedder(application.llm)
+	application.http.SetTutor(application.llm)
 	return application
 }
 

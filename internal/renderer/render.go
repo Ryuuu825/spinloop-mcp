@@ -238,6 +238,18 @@ func RenderRevisePage() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+func RenderMapPage(page any) ([]byte, error) {
+	t, err := templates()
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	if err := t.ExecuteTemplate(&buf, "map.html", page); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
 func renderCatalogPage(page CatalogPage) ([]byte, error) {
 	t, err := templates()
 	if err != nil {

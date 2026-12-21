@@ -88,7 +88,7 @@ func SaveEmbedIndex(dir string, index EmbedIndex) error {
 	if index.Items == nil {
 		index.Items = map[string]EmbedItem{}
 	}
-	raw, err := json.MarshalIndent(index, "", "  ")
+	raw, err := json.Marshal(index)
 	if err != nil {
 		return err
 	}
@@ -106,11 +106,7 @@ func CollectSearchDocs(groups []WorkspaceGroup) []SearchDoc {
 			continue
 		}
 		for _, article := range group.Articles {
-			_, body, err := ArticleContext(dir, article.ID)
-			if err != nil {
-				body = ""
-			}
-			text := SearchDocument(group.Name, article, body)
+			text := SearchDocument(group.Name, article, articleSearchBody(dir, article))
 			docs = append(docs, SearchDoc{
 				WorkspaceID:   group.ID,
 				WorkspaceName: group.Name,
@@ -202,6 +198,29 @@ func articleKey(article Article) string {
 		return article.ID
 	}
 	return article.Filename
+}
+
+func articleSearchBody(dir string, article Article) string {
+	name := article.Filename
+	if name == "" && article.ID != "" {
+		name = article.ID + ".html"
+	}
+	if name == "" {
+		return ""
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		return ""
+	}
+	page := string(raw)
+	body := page
+	if start := strings.Index(page, `<article class="explain">`); start >= 0 {
+		body = page[start:]
+		if end := strings.Index(body, "</article>"); end >= 0 {
+			body = body[:end]
+		}
+	}
+	return strings.TrimSpace(stripTags(body))
 }
 
 func writeSearchPart(b *strings.Builder, part string) {

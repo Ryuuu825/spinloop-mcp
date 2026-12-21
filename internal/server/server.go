@@ -21,6 +21,7 @@ import (
 	"spinloop-mcp/internal/config"
 	"spinloop-mcp/internal/prompts"
 	"spinloop-mcp/internal/renderer"
+	"spinloop-mcp/internal/sysmap"
 	"spinloop-mcp/internal/ui"
 )
 
@@ -37,13 +38,19 @@ type promptReviser interface {
 }
 
 type Server struct {
-	mu       sync.RWMutex
-	root     string
-	url      string
-	cfg      settingsStore
-	archive  *renderer.Archive
-	reviser  promptReviser
-	embedder noteEmbedder
+	mu           sync.RWMutex
+	root         string
+	url          string
+	cfg          settingsStore
+	archive      *renderer.Archive
+	reviser      promptReviser
+	embedder     noteEmbedder
+	tutor        systemTutor
+	searchMu     sync.Mutex
+	embedIndexes map[string]cachedEmbedIndex
+	queryVecs    map[string][]float32
+	mapVecs      map[string][]float32
+	codeMap      sysmap.Map
 }
 
 type settingsPage struct {
@@ -163,6 +170,18 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		s.handleStandaloneRevise(w, r)
 		return
 	}
+	if r.URL.Path == "/map" {
+		s.handleMap(w, r)
+		return
+	}
+	if r.URL.Path == "/map.json" {
+		s.handleMapJSON(w, r)
+		return
+	}
+	if r.URL.Path == "/map/ask" {
+		s.handleMapAsk(w, r)
+		return
+	}
 	if r.URL.Path == "/delete" {
 		s.handleDelete(w, r)
 		return
@@ -177,18 +196,32 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasPrefix(r.URL.Path, "/w/") {
 		rest := strings.TrimPrefix(r.URL.Path, "/w/")
-		if id, name, ok := strings.Cut(rest, "/"); ok && (name == "next-prompt" || name == "next-prompt/revise") {
-			dir, found := s.workspaceDir(id)
-			if !found {
-				http.NotFound(w, r)
+		if id, name, ok := strings.Cut(rest, "/"); ok {
+			if name == "map" || name == "map.json" {
+				if _, found := s.workspaceDir(id); !found {
+					http.NotFound(w, r)
+					return
+				}
+				if name == "map.json" {
+					s.handleMapJSON(w, r)
+					return
+				}
+				s.handleMap(w, r)
 				return
 			}
-			if name == "next-prompt/revise" {
-				s.handleRevisePrompt(w, r, dir)
+			if name == "next-prompt" || name == "next-prompt/revise" {
+				dir, found := s.workspaceDir(id)
+				if !found {
+					http.NotFound(w, r)
+					return
+				}
+				if name == "next-prompt/revise" {
+					s.handleRevisePrompt(w, r, dir)
+					return
+				}
+				s.handleNextPrompt(w, r, dir)
 				return
 			}
-			s.handleNextPrompt(w, r, dir)
-			return
 		}
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {

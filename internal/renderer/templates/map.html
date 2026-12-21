@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Map · Spinloop</title>
+  <style>{{css}}</style>
+</head>
+<body>
+  <nav class="container-fluid">
+    <ul><li><a href="/"><strong class="brand">Spinloop</strong></a></li></ul>
+    <ul>
+      <li><a href="/">Catalog</a></li>
+      <li><a href="/revise">Revise</a></li>
+      <li><a href="/settings">Settings</a></li>
+    </ul>
+  </nav>
+  <main class="container map-page">
+    <header class="hero">
+      <h1>Workspace map</h1>
+      <p>Ask a question about {{.Name}}. Spinloop reads this workspace and answers from the matching source.</p>
+      {{if .Root}}<p class="muted">{{.Root}}</p>{{end}}
+      {{if gt (len .Workspaces) 1}}
+        <p class="map-workspaces">
+          {{range .Workspaces}}
+            <a href="/w/{{.ID}}/map">{{.Name}}</a>
+          {{end}}
+        </p>
+      {{end}}
+    </header>
+
+    <section class="map-card map-ask">
+      <h2>Ask the map</h2>
+      <p class="muted">Ask runs only when you click Ask. It searches the workspace source, then the explain model teaches from those excerpts.</p>
+      <form id="map-ask-form">
+        <textarea id="map-question" rows="4" placeholder="How does catalog search avoid wasting tokens?"></textarea>
+        <div class="prompt-actions">
+          <span id="map-ask-status" class="muted"></span>
+          <button type="submit" id="map-ask-run">Ask</button>
+        </div>
+      </form>
+      <article id="map-answer" class="map-answer" hidden></article>
+    </section>
+
+    <section class="map-card">
+      <h2>This project</h2>
+      {{if .Brief}}<p class="map-brief">{{.Brief}}</p>{{end}}
+      {{if .Start}}<p>{{.Start}}</p>{{end}}
+      <dl class="map-5w">
+        <div><dt>Who</dt><dd>{{.System.Who}}</dd></div>
+        <div><dt>What</dt><dd>{{.System.What}}</dd></div>
+        <div><dt>When</dt><dd>{{.System.When}}</dd></div>
+        <div><dt>Where</dt><dd>{{.System.Where}}</dd></div>
+        <div><dt>Why</dt><dd>{{.System.Why}}</dd></div>
+        <div><dt>How</dt><dd>{{.System.How}}</dd></div>
+      </dl>
+    </section>
+
+    <section class="map-card">
+      <h2>Changes in this workspace</h2>
+      <dl class="map-5w">
+        <div><dt>Who</dt><dd>{{.Changes.Who}}</dd></div>
+        <div><dt>What</dt><dd>{{.Changes.What}}</dd></div>
+        <div><dt>When</dt><dd>{{.Changes.When}}</dd></div>
+        <div><dt>Where</dt><dd>{{.Changes.Where}}</dd></div>
+        <div><dt>Why</dt><dd>{{.Changes.Why}}</dd></div>
+        <div><dt>How</dt><dd>{{.Changes.How}}</dd></div>
+      </dl>
+    </section>
+
+    <section class="map-card">
+      <h2>How the files connect</h2>
+      <pre class="mermaid">{{.Mermaid}}</pre>
+    </section>
+
+    <section class="map-card">
+      <h2>Source files</h2>
+      <p class="muted">Each file shows a real excerpt from this workspace. Open a file to read more of the indexed source.</p>
+      {{if .Files}}
+        {{range .Files}}
+          <details class="map-funcs">
+            <summary>{{.Path}}</summary>
+            <p>{{.Role}}</p>
+            {{if .Markdown}}
+              {{if .Excerpt}}<div class="map-markdown" data-markdown>{{.Excerpt}}</div>{{end}}
+            {{else if .Excerpt}}
+              <pre class="map-excerpt map-code"><code>{{.Excerpt}}</code></pre>
+            {{end}}
+          </details>
+        {{end}}
+      {{else}}
+        <p>No readable source files were found in this workspace.</p>
+      {{end}}
+    </section>
+  </main>
+  <script src="/mermaid.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js"></script>
+  <script>
+    if (window.mermaid) {
+      mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "neutral" });
+      mermaid.run({ querySelector: ".mermaid" });
+    }
+    function renderMarkdown(text) {
+      const raw = text || "";
+      if (window.marked && window.DOMPurify) {
+        return DOMPurify.sanitize(marked.parse(raw), { USE_PROFILES: { html: true } });
+      }
+      const fallback = document.createElement("pre");
+      fallback.className = "map-excerpt";
+      fallback.textContent = raw;
+      return fallback.outerHTML;
+    }
+    function fillMarkdown(el, text) {
+      el.innerHTML = renderMarkdown(text);
+    }
+    document.querySelectorAll("[data-markdown]").forEach(function (el) {
+      fillMarkdown(el, el.textContent);
+    });
+    const form = document.getElementById("map-ask-form");
+    const status = document.getElementById("map-ask-status");
+    const answer = document.getElementById("map-answer");
+    function mapWorkspace() {
+      const parts = location.pathname.split("/").filter(Boolean);
+      if (parts[0] === "w" && parts[1] && parts[2] === "map") return parts[1];
+      return new URLSearchParams(location.search).get("workspace") || "";
+    }
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const question = (document.getElementById("map-question").value || "").trim();
+      if (!question) {
+        status.textContent = "Write a question first.";
+        return;
+      }
+      status.textContent = "Asking…";
+      answer.hidden = true;
+      try {
+        const res = await fetch("/map/ask", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question: question, workspace: mapWorkspace() })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          status.textContent = "Could not explain the workspace.";
+          return;
+        }
+        status.textContent = data.error || ((data.hits || []).length + " source excerpts");
+        answer.hidden = false;
+        answer.replaceChildren();
+        const body = document.createElement("div");
+        body.className = "map-markdown";
+        fillMarkdown(body, data.answer || "");
+        answer.append(body);
+        if ((data.hits || []).length) {
+          const list = document.createElement("div");
+          list.className = "map-hit-list";
+          data.hits.forEach(function (hit) {
+            const node = hit.node || {};
+            const item = document.createElement("article");
+            item.className = "map-chunk";
+            const title = document.createElement("strong");
+            title.textContent = (node.file || "") + ((node.kind === "func" || node.kind === "decl") ? " · " + node.name : "");
+            item.append(title);
+            if (hit.markdown && node.excerpt) {
+              const markdown = document.createElement("div");
+              markdown.className = "map-markdown";
+              fillMarkdown(markdown, node.excerpt);
+              item.append(markdown);
+            } else if (node.excerpt) {
+              const excerpt = document.createElement("pre");
+              excerpt.className = "map-excerpt map-code";
+              const code = document.createElement("code");
+              code.textContent = node.excerpt;
+              excerpt.append(code);
+              item.append(excerpt);
+            }
+            list.append(item);
+          });
+          answer.append(list);
+        }
+      } catch (_) {
+        status.textContent = "Could not explain the workspace.";
+      }
+    });
+  </script>
+</body>
+</html>

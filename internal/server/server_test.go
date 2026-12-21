@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -269,6 +270,9 @@ func TestGroupedWorkspacesCatalog(t *testing.T) {
 	}
 	if !strings.Contains(text, `class="workspace-count"`) || !strings.Contains(text, "1 note") {
 		t.Fatalf("grouped catalog missing workspace counts: %s", text)
+	}
+	if !strings.Contains(text, `href="/w/`+config.WorkspaceID(one)+`/map"`) || !strings.Contains(text, `href="/w/`+config.WorkspaceID(two)+`/map"`) {
+		t.Fatalf("grouped catalog missing workspace map links: %s", text)
 	}
 
 	id := config.WorkspaceID(one)
@@ -790,5 +794,170 @@ func TestCatalogSearchRanksEmbeddedNotes(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(renderer.Dir(workspace), "embeddings.json")); err != nil {
 		t.Fatalf("missing embeddings index: %v", err)
+	}
+}
+
+type countingEmbedder struct {
+	fakeEmbedder
+	mu     sync.Mutex
+	calls  int
+	inputs int
+}
+
+func (c *countingEmbedder) Embed(ctx context.Context, inputs []string) ([][]float32, error) {
+	c.mu.Lock()
+	c.calls++
+	c.inputs += len(inputs)
+	c.mu.Unlock()
+	return c.fakeEmbedder.Embed(ctx, inputs)
+}
+
+func TestCatalogSearchReusesCachedQueryEmbedding(t *testing.T) {
+	isolateRegistry(t)
+	workspace := t.TempDir()
+	archive := &renderer.Archive{}
+	html, err := renderer.RenderArticle("Keep old redirect", "Leave a 301.", `<p>舊路徑仲開到。</p>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	article, err := archive.WriteToy(workspace, "article", "Keep old redirect", "Leave a 301.", html)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := config.RegisterWorkspace(workspace); err != nil {
+		t.Fatal(err)
+	}
+
+	embedder := &countingEmbedder{}
+	s := New(nil)
+	s.SetArchive(archive)
+	s.SetEmbedder(embedder)
+	s.IndexArticle(workspace, article)
+	if err := s.Start(18542); err != nil {
+		t.Fatal(err)
+	}
+
+	search := func() {
+		t.Helper()
+		resp, err := http.Get(s.URL() + "/search?q=" + url.QueryEscape("舊路徑"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var payload struct {
+			Hits []renderer.SearchHit `json:"hits"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != 200 || len(payload.Hits) == 0 || payload.Hits[0].Title != "Keep old redirect" {
+			t.Fatalf("search hits %#v status %d", payload.Hits, resp.StatusCode)
+		}
+	}
+
+	search()
+	embedder.mu.Lock()
+	firstCalls, firstInputs := embedder.calls, embedder.inputs
+	embedder.mu.Unlock()
+	if firstCalls != 2 || firstInputs != 2 {
+		t.Fatalf("first search calls=%d inputs=%d", firstCalls, firstInputs)
+	}
+
+	search()
+	embedder.mu.Lock()
+	defer embedder.mu.Unlock()
+	if embedder.calls != firstCalls || embedder.inputs != firstInputs {
+		t.Fatalf("cached search re-embedded: calls=%d inputs=%d", embedder.calls, embedder.inputs)
+	}
+}
+
+type stubTutor struct {
+	answer string
+}
+
+func (s stubTutor) CompleteText(_ context.Context, _, user string) (string, error) {
+	if !strings.Contains(user, "embedSearch") {
+		return "missing map context", nil
+	}
+	return s.answer, nil
+}
+
+func TestMapPageAndAsk(t *testing.T) {
+	isolateRegistry(t)
+	s := New(nil)
+	s.SetEmbedder(fakeEmbedder{})
+	s.SetTutor(stubTutor{answer: "embedSearch reuses cached vectors."})
+	if err := s.Start(18552); err != nil {
+		t.Fatal(err)
+	}
+
+	page, err := http.Get(s.URL() + "/map")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer page.Body.Close()
+	raw, _ := io.ReadAll(page.Body)
+	text := string(raw)
+	for _, want := range []string{"Workspace map", "This project", "Changes in this workspace", "internal/server/search.go", "package server", `id="map-ask-run"`, "cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js", "cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("map page missing %q", want)
+		}
+	}
+
+	resp, err := http.Post(s.URL()+"/map/ask", "application/json", strings.NewReader(`{"question":"How does embedSearch avoid wasting tokens?"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var payload struct {
+		Answer string `json:"answer"`
+		Hits   []struct {
+			Node struct {
+				Name string `json:"name"`
+				File string `json:"file"`
+			} `json:"node"`
+		} `json:"hits"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != 200 || payload.Answer != "embedSearch reuses cached vectors." {
+		t.Fatalf("ask %#v status %d", payload, resp.StatusCode)
+	}
+	if len(payload.Hits) == 0 {
+		t.Fatal("ask returned no map hits")
+	}
+
+	workspace := t.TempDir()
+	if err := os.WriteFile(filepath.Join(workspace, "README.md"), []byte("Temp map workspace.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.RegisterWorkspace(workspace); err != nil {
+		t.Fatal(err)
+	}
+	id := config.WorkspaceID(workspace)
+	mapped, err := http.Get(s.URL() + "/w/" + id + "/map")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mapped.Body.Close()
+	mappedRaw, _ := io.ReadAll(mapped.Body)
+	mappedText := string(mappedRaw)
+	if mapped.StatusCode != 200 || !strings.Contains(mappedText, workspace) || !strings.Contains(mappedText, "Temp map workspace.") {
+		t.Fatalf("workspace map status %d body %q", mapped.StatusCode, mappedText)
+	}
+	if !strings.Contains(mappedText, `class="map-markdown"`) {
+		t.Fatal("workspace map did not render README as markdown")
+	}
+	if strings.Contains(mappedText, "internal/server/search.go") {
+		t.Fatal("other workspace map fell back to Spinloop files")
+	}
+	missing, err := http.Get(s.URL() + "/w/missing-workspace/map")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer missing.Body.Close()
+	if missing.StatusCode != http.StatusNotFound {
+		t.Fatalf("missing workspace map status %d", missing.StatusCode)
 	}
 }

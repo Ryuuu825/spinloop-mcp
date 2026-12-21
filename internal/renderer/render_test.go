@@ -359,8 +359,11 @@ func TestDoneStatusVisibleOnCatalog(t *testing.T) {
 	if !strings.Contains(text, `fetch("/manifest.json"`) {
 		t.Fatal("catalog should poll manifest.json")
 	}
-	if !strings.Contains(text, `id="catalog-search"`) || !strings.Contains(text, `/search?q=`) {
+	if !strings.Contains(text, `id="catalog-search"`) || !strings.Contains(text, `id="catalog-search-run"`) || !strings.Contains(text, `/search?q=`) {
 		t.Fatal("catalog should search notes")
+	}
+	if strings.Contains(text, `setTimeout(runSearch`) {
+		t.Fatal("catalog search should wait for the Search button")
 	}
 }
 
@@ -414,7 +417,13 @@ func TestGroupedCatalogShowsWorkspacePanel(t *testing.T) {
 	if !strings.Contains(text, `href="/revise"`) {
 		t.Fatalf("grouped catalog missing revise page link")
 	}
-	if !strings.Contains(text, `id="catalog-search"`) {
+	if !strings.Contains(text, `href="/w/abc123/map"`) {
+		t.Fatal("grouped catalog missing workspace map link")
+	}
+	if strings.Contains(text, `href="/map"`) {
+		t.Fatal("grouped catalog still has a global map link")
+	}
+	if !strings.Contains(text, `id="catalog-search"`) || !strings.Contains(text, `id="catalog-search-run"`) {
 		t.Fatal("grouped catalog missing search box")
 	}
 }
