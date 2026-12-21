@@ -123,6 +123,9 @@ func (a *app) renderVisualToy(ctx context.Context, req *mcp.CallToolRequest, arg
 	if err := a.archive.EnsureCatalog(workspace); err != nil {
 		log.Printf("catalog init failed: %v", err)
 	}
+	if err := config.RegisterWorkspace(workspace); err != nil {
+		log.Printf("workspace register failed: %v", err)
+	}
 	if err := a.archive.SetStatus(workspace, renderer.Status{State: "generating", Title: title, Style: articleStyle}); err != nil {
 		log.Printf("status write failed: %v", err)
 	}
@@ -156,6 +159,9 @@ func (a *app) notifyJobDone(ctx context.Context, req *mcp.CallToolRequest, args 
 
 	if err := a.archive.EnsureCatalog(workspace); err != nil {
 		log.Printf("catalog init failed: %v", err)
+	}
+	if err := config.RegisterWorkspace(workspace); err != nil {
+		log.Printf("workspace register failed: %v", err)
 	}
 	status := renderer.Status{State: "done", Title: title, Style: articleStyle, Message: summary}
 	if err := a.archive.SetStatus(workspace, status); err != nil {
@@ -239,6 +245,9 @@ func (a *app) runTest(workspace string) error {
 	a.generate(workspace, title, summary, nil)
 
 	if err := a.archive.EnsureCatalog(workspace); err != nil {
+		return err
+	}
+	if err := config.RegisterWorkspace(workspace); err != nil {
 		return err
 	}
 	a.http.SetRoot(renderer.Dir(workspace))

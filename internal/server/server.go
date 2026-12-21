@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -143,35 +145,225 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.mu.RLock()
-	root := s.root
-	s.mu.RUnlock()
-
-	if root == "" {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(waitingPage()))
-		return
-	}
-
-	name := strings.TrimPrefix(r.URL.Path, "/")
-	if name == "" {
-		name = "index.html"
-	}
-	if !safeName(name) {
-		http.NotFound(w, r)
-		return
-	}
-
-	if renderer.ValidArticleID(name) {
-		name = name + ".html"
-	}
-	path := filepath.Join(root, name)
-	if _, err := os.Stat(path); err != nil {
-		if name == "index.html" {
+	groups := s.catalogGroups()
+	if r.URL.Path == "/" || r.URL.Path == "/index.html" {
+		if len(groups) == 0 {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			_, _ = w.Write([]byte(waitingPage()))
 			return
 		}
+		page, err := renderer.RenderGroupedCatalog(groups)
+		if err != nil {
+			http.Error(w, "catalog unavailable", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(page)
+		return
+	}
+	if r.URL.Path == "/manifest.json" {
+		s.writeManifest(w, groups)
+		return
+	}
+
+	if strings.HasPrefix(r.URL.Path, "/w/") {
+		s.serveWorkspaceFile(w, r, strings.TrimPrefix(r.URL.Path, "/w/"))
+		return
+	}
+
+	name := strings.TrimPrefix(r.URL.Path, "/")
+	if !safeName(name) {
+		http.NotFound(w, r)
+		return
+	}
+	if dir, ok := s.findArticleDir(groups, name); ok {
+		workspaceID := ""
+		for _, group := range groups {
+			if _, found := renderer.FindArticle(group.Articles, name); found {
+				workspaceID = group.ID
+				break
+			}
+		}
+		s.serveResolvedArticle(w, r, dir, workspaceID, name)
+		return
+	}
+
+	s.mu.RLock()
+	root := s.root
+	s.mu.RUnlock()
+	if root == "" {
+		http.NotFound(w, r)
+		return
+	}
+	s.serveResolvedArticle(w, r, root, "", name)
+}
+
+func (s *Server) catalogGroups() []renderer.WorkspaceGroup {
+	list, err := config.ListWorkspaces()
+	if err != nil {
+		list = nil
+	}
+	groups := make([]renderer.WorkspaceGroup, 0, len(list))
+	for _, item := range list {
+		dir := renderer.Dir(item.Path)
+		s.ensureArticleIDs(dir)
+		articles, status, err := renderer.ReadCatalog(dir)
+		if err != nil {
+			continue
+		}
+		groups = append(groups, renderer.WorkspaceGroup{
+			ID:       item.ID,
+			Name:     item.Name,
+			Path:     item.Path,
+			Articles: articles,
+			Status:   status,
+		})
+	}
+	if len(groups) == 0 {
+		s.mu.RLock()
+		root := s.root
+		s.mu.RUnlock()
+		if root != "" {
+			s.ensureArticleIDs(root)
+			articles, status, err := renderer.ReadCatalog(root)
+			if err == nil {
+				groups = append(groups, renderer.WorkspaceGroup{
+					ID:       "local",
+					Name:     filepath.Base(filepath.Dir(filepath.Dir(root))),
+					Path:     filepath.Dir(filepath.Dir(root)),
+					Articles: articles,
+					Status:   status,
+				})
+			}
+		}
+	}
+	sort.SliceStable(groups, func(i, j int) bool {
+		return latestCreated(groups[i].Articles) > latestCreated(groups[j].Articles)
+	})
+	return groups
+}
+
+func latestCreated(articles []renderer.Article) string {
+	latest := ""
+	for _, article := range articles {
+		if article.CreatedAt > latest {
+			latest = article.CreatedAt
+		}
+	}
+	return latest
+}
+
+func (s *Server) writeManifest(w http.ResponseWriter, groups []renderer.WorkspaceGroup) {
+	type workspaceJSON struct {
+		ID       string             `json:"id"`
+		Name     string             `json:"name"`
+		Path     string             `json:"path"`
+		Status   renderer.Status    `json:"status"`
+		Articles []renderer.Article `json:"articles"`
+	}
+	out := struct {
+		Workspaces []workspaceJSON `json:"workspaces"`
+	}{Workspaces: []workspaceJSON{}}
+	for _, group := range groups {
+		articles := group.Articles
+		if articles == nil {
+			articles = []renderer.Article{}
+		}
+		out.Workspaces = append(out.Workspaces, workspaceJSON{
+			ID:       group.ID,
+			Name:     group.Name,
+			Path:     group.Path,
+			Status:   group.Status,
+			Articles: articles,
+		})
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(out)
+}
+
+func (s *Server) serveWorkspaceFile(w http.ResponseWriter, r *http.Request, rest string) {
+	id, name, ok := strings.Cut(rest, "/")
+	if !ok || id == "" || !safeName(name) {
+		http.NotFound(w, r)
+		return
+	}
+	item, found := config.FindWorkspace(id)
+	if !found {
+		s.mu.RLock()
+		root := s.root
+		s.mu.RUnlock()
+		if id == "local" && root != "" {
+			s.serveResolvedArticle(w, r, root, "local", name)
+			return
+		}
+		http.NotFound(w, r)
+		return
+	}
+	s.serveResolvedArticle(w, r, renderer.Dir(item.Path), id, name)
+}
+
+func (s *Server) findArticleDir(groups []renderer.WorkspaceGroup, name string) (string, bool) {
+	for _, group := range groups {
+		if _, ok := renderer.FindArticle(group.Articles, name); ok {
+			if group.ID == "local" {
+				s.mu.RLock()
+				root := s.root
+				s.mu.RUnlock()
+				return root, root != ""
+			}
+			item, ok := config.FindWorkspace(group.ID)
+			if ok {
+				return renderer.Dir(item.Path), true
+			}
+		}
+	}
+	return "", false
+}
+
+func (s *Server) ensureArticleIDs(dir string) {
+	s.mu.RLock()
+	archive := s.archive
+	s.mu.RUnlock()
+	if archive == nil || dir == "" {
+		return
+	}
+	_ = archive.EnsureArticleIDs(dir)
+}
+
+func (s *Server) serveResolvedArticle(w http.ResponseWriter, r *http.Request, dir, workspaceID, name string) {
+	if name == "manifest.json" || name == "status.json" {
+		s.serveCatalogFile(w, r, dir, name)
+		return
+	}
+	s.ensureArticleIDs(dir)
+	articles, _, err := renderer.ReadCatalog(dir)
+	if err == nil {
+		if article, ok := renderer.FindArticle(articles, name); ok {
+			if article.ID != "" && name != article.ID && name != article.ID+".html" {
+				target := "/" + article.ID
+				if workspaceID != "" {
+					target = "/w/" + workspaceID + "/" + article.ID
+				}
+				http.Redirect(w, r, target, http.StatusFound)
+				return
+			}
+			s.serveCatalogFile(w, r, dir, article.Filename)
+			return
+		}
+	}
+	s.serveCatalogFile(w, r, dir, rendererArticleFile(name))
+}
+
+func rendererArticleFile(name string) string {
+	if renderer.ValidArticleID(name) {
+		return name + ".html"
+	}
+	return name
+}
+
+func (s *Server) serveCatalogFile(w http.ResponseWriter, r *http.Request, dir, name string) {
+	path := filepath.Join(dir, name)
+	if _, err := os.Stat(path); err != nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -192,6 +384,24 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, path)
 }
 
+func (s *Server) rootDir() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.root
+}
+
+func (s *Server) workspaceDir(id string) (string, bool) {
+	if item, found := config.FindWorkspace(id); found {
+		return renderer.Dir(item.Path), true
+	}
+	if id == "local" {
+		if root := s.rootDir(); root != "" {
+			return root, true
+		}
+	}
+	return "", false
+}
+
 func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -207,12 +417,25 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	archive := s.archive
 	s.mu.RUnlock()
 
-	if root == "" || archive == nil {
+	if archive == nil {
 		http.Error(w, "catalog unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	filename := strings.TrimSpace(r.FormValue("filename"))
-	if err := archive.DeleteFromDir(root, filename); err != nil {
+	dir := root
+	if id := strings.TrimSpace(r.FormValue("workspace")); id != "" {
+		if item, ok := config.FindWorkspace(id); ok {
+			dir = renderer.Dir(item.Path)
+		} else if id != "local" || root == "" {
+			http.Error(w, "unknown workspace", http.StatusBadRequest)
+			return
+		}
+	}
+	if dir == "" {
+		http.Error(w, "catalog unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if err := archive.DeleteFromDir(dir, filename); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}

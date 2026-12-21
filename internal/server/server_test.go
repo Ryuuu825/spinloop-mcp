@@ -16,7 +16,13 @@ import (
 	"spinloop-mcp/internal/renderer"
 )
 
+func isolateRegistry(t *testing.T) {
+	t.Helper()
+	t.Setenv("SPINLOOP_WORKSPACES", filepath.Join(t.TempDir(), "workspaces.json"))
+}
+
 func TestServesCatalog(t *testing.T) {
+	isolateRegistry(t)
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<html>catalog</html>"), 0o644); err != nil {
 		t.Fatal(err)
@@ -32,12 +38,13 @@ func TestServesCatalog(t *testing.T) {
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != 200 || string(body) != "<html>catalog</html>" {
+	if resp.StatusCode != 200 || !strings.Contains(string(body), "Session notes") {
 		t.Fatalf("status %d body %q", resp.StatusCode, body)
 	}
 }
 
 func TestDeleteArticle(t *testing.T) {
+	isolateRegistry(t)
 	workspace := t.TempDir()
 	archive := &renderer.Archive{}
 	html, err := renderer.RenderArticle("Token refresh", "sample summary", `<p>Keep this note.</p>`)
@@ -79,6 +86,7 @@ func TestDeleteArticle(t *testing.T) {
 }
 
 func TestServesArticleStatusBanner(t *testing.T) {
+	isolateRegistry(t)
 	dir := t.TempDir()
 	article := []byte(`<!DOCTYPE html><html><body><main class="container"><h1>Old note</h1></main></body></html>`)
 	if err := os.WriteFile(filepath.Join(dir, "note.html"), article, 0o644); err != nil {
@@ -110,23 +118,30 @@ func TestServesArticleStatusBanner(t *testing.T) {
 	}
 }
 
-func TestWaitingPageDoesNotMetaRefresh(t *testing.T) {
-	s := New(nil)
-	if err := s.Start(17732); err != nil {
+func TestServesArticleRewritesStaleDoneBanner(t *testing.T) {
+	isolateRegistry(t)
+	dir := t.TempDir()
+	article := []byte(`<!DOCTYPE html><html><body><main class="container"><div id="job-status"></div><h1>Old note</h1></main><script>function renderJobStatus(){ strong.textContent = (status.title || "Job") + " is done"; }</script></body></html>`)
+	if err := os.WriteFile(filepath.Join(dir, "note.html"), article, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	resp, err := http.Get(s.URL() + "/")
+	s := New(nil)
+	s.SetRoot(dir)
+	if err := s.Start(17832); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Get(s.URL() + "/note.html")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
 	text := string(body)
-	if strings.Contains(text, `http-equiv="refresh"`) {
-		t.Fatal("waiting page should not meta-refresh")
+	if strings.Contains(text, `" is done"`) {
+		t.Fatalf("stale done banner remained: %s", text)
 	}
-	if !strings.Contains(text, `fetch("/manifest.json"`) {
-		t.Fatal("waiting page should poll for the catalog")
+	if !strings.Contains(text, "Primary agent finished") {
+		t.Fatalf("current done banner missing: %s", text)
 	}
 }
 
@@ -195,6 +210,129 @@ func (s *structStore) Get() config.Values {
 func (s *structStore) Path() string { return s.path }
 
 func (s *structStore) Save(config.Values) error { return nil }
+
+func TestGroupedWorkspacesCatalog(t *testing.T) {
+	isolateRegistry(t)
+
+	one := t.TempDir()
+	two := t.TempDir()
+	archive := &renderer.Archive{}
+	html, err := renderer.RenderArticle("Alpha note", "one", `<p>Alpha body</p>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := archive.WriteToy(one, "article", "Alpha note", "one", html)
+	if err != nil {
+		t.Fatal(err)
+	}
+	html, err = renderer.RenderArticle("Beta note", "two", `<p>Beta body</p>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := archive.WriteToy(two, "article", "Beta note", "two", html)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := config.RegisterWorkspace(one); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.RegisterWorkspace(two); err != nil {
+		t.Fatal(err)
+	}
+
+	s := New(nil)
+	s.SetArchive(archive)
+	if err := s.Start(18032); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := http.Get(s.URL() + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	text := string(body)
+	if !strings.Contains(text, "Alpha note") || !strings.Contains(text, "Beta note") {
+		t.Fatalf("grouped catalog missing notes: %s", text)
+	}
+	if !strings.Contains(text, filepath.Base(one)) || !strings.Contains(text, filepath.Base(two)) {
+		t.Fatalf("grouped catalog missing workspace names: %s", text)
+	}
+	if !strings.Contains(text, `class="workspace-count"`) || !strings.Contains(text, "1 note") {
+		t.Fatalf("grouped catalog missing workspace counts: %s", text)
+	}
+
+	id := config.WorkspaceID(one)
+	articleResp, err := http.Get(s.URL() + "/w/" + id + "/" + first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer articleResp.Body.Close()
+	articleBody, _ := io.ReadAll(articleResp.Body)
+	if articleResp.StatusCode != 200 || !strings.Contains(string(articleBody), "Alpha body") {
+		t.Fatalf("workspace article status %d", articleResp.StatusCode)
+	}
+
+	del, err := http.PostForm(s.URL()+"/delete", url.Values{
+		"workspace": {config.WorkspaceID(two)},
+		"filename":  {second.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer del.Body.Close()
+	if del.StatusCode != 200 {
+		t.Fatalf("delete status %d", del.StatusCode)
+	}
+	if _, err := os.Stat(filepath.Join(renderer.Dir(two), second.Filename)); !os.IsNotExist(err) {
+		t.Fatalf("beta article still present: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(renderer.Dir(one), first.Filename)); err != nil {
+		t.Fatalf("alpha article missing after other workspace delete: %v", err)
+	}
+
+	legacy := "20261219-221133-article-flow-graph.html"
+	if err := os.Rename(filepath.Join(renderer.Dir(one), first.Filename), filepath.Join(renderer.Dir(one), legacy)); err != nil {
+		t.Fatal(err)
+	}
+	manifest := []byte(`[{"filename":"` + legacy + `","title":"Alpha note","style":"article","summary":"one","created_at":"2026-12-19T22:11:33+08:00"}]`)
+	if err := os.WriteFile(filepath.Join(renderer.Dir(one), "manifest.json"), manifest, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	redir, err := http.Get(s.URL() + "/w/" + id + "/" + legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer redir.Body.Close()
+	if redir.StatusCode != 200 || !strings.Contains(redir.Request.URL.Path, "/w/"+id+"/") || strings.Contains(redir.Request.URL.Path, "20261219") {
+		t.Fatalf("legacy path did not resolve to an id: %s status %d", redir.Request.URL.Path, redir.StatusCode)
+	}
+}
+
+func TestWaitingPageDoesNotMetaRefresh(t *testing.T) {
+	isolateRegistry(t)
+	s := New(nil)
+	if err := s.Start(17732); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Get(s.URL() + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	text := string(body)
+	if strings.Contains(text, `http-equiv="refresh"`) {
+		t.Fatal("waiting page should not meta-refresh")
+	}
+	if !strings.Contains(text, `fetch("/manifest.json"`) {
+		t.Fatal("waiting page should poll for the catalog")
+	}
+	if !strings.Contains(text, `data.workspaces`) {
+		t.Fatal("waiting page should accept a grouped catalog")
+	}
+}
 
 func TestStartFallsBackWhenPortBusy(t *testing.T) {
 	holder, err := net.Listen("tcp", "127.0.0.1:0")

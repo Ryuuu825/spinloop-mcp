@@ -299,3 +299,26 @@ func TestStatusVisibleOnCatalog(t *testing.T) {
 		t.Fatalf("missing error text: %s", text)
 	}
 }
+
+func TestGroupedCatalogShowsWorkspacePanel(t *testing.T) {
+	html, err := RenderGroupedCatalog([]WorkspaceGroup{{
+		ID:   "abc123",
+		Name: "alpha",
+		Path: "/tmp/alpha",
+		Articles: []Article{{
+			Filename: "note.html",
+			Title:    "Alpha note",
+			Style:    "article",
+			Summary:  "one",
+		}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(html)
+	for _, want := range []string{`class="workspace-group"`, `class="workspace-mark"`, `class="workspace-count"`, "1 note", "alpha"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("grouped catalog missing %q", want)
+		}
+	}
+}

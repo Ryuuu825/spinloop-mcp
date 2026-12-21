@@ -61,4 +61,6 @@ Tool: `notify_job_done`
 
 Call this when the primary coding agent finishes. Spinloop shows a "Primary agent finished" banner on the catalog and article pages, with the job title underneath. Those pages poll the catalog JSON and update the banner in place.
 
+Each project keeps its notes in `<workspace>/.agent/spinloop/`. The catalog groups every workspace that has been opened by a tool call, so several projects can stay visible at the same time.
+
 Optional env: `SPINLOOP_BASE_URL`, `SPINLOOP_API_KEY`, `SPINLOOP_MODEL`, `SPINLOOP_TIMEOUT` (seconds, default 120), `SPINLOOP_PORT` (default 7432), `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`.

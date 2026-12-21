@@ -14,54 +14,126 @@
   <main class="container">
     <header class="hero">
       <h1>Session notes</h1>
-      <p>Short explanation pages for the current coding task. Open one and read while the main agent works.</p>
+      <p>Short explanation pages grouped by workspace. Open one and read while the main agent works.</p>
     </header>
-    {{if eq .Status.State "generating"}}
-      <article class="status-banner generating">
-        <strong>Writing {{.Status.Title}}</strong>
-        <p>The explanation is still rendering. This page refreshes when it lands.</p>
-      </article>
-    {{end}}
-    {{if eq .Status.State "error"}}
-      <article class="status-banner error">
-        <strong>Could not generate {{.Status.Title}}</strong>
-        <p>{{.Status.Error}}</p>
-      </article>
-    {{end}}
-    {{if eq .Status.State "done"}}
-      <article class="status-banner done">
-        <strong>Primary agent finished</strong>
-        <p>{{if and .Status.Title .Status.Message}}{{.Status.Title}} — {{.Status.Message}}{{else if .Status.Title}}{{.Status.Title}}{{else if .Status.Message}}{{.Status.Message}}{{else}}The coding job is finished.{{end}}</p>
-      </article>
-    {{end}}
-    <div id="job-status"></div>
-    <section class="catalog" id="list">
-      {{if .Articles}}
-        {{range .Articles}}
-          <article class="note-card">
-            <div class="note-top">
-              <div class="meta">
-                <span class="chip">{{styleLabel .Style}}</span>
-                <span>{{formatTime .CreatedAt}}</span>
+    <div id="catalog-root">
+    {{if .Groups}}
+      {{range .Groups}}
+        {{$id := .ID}}
+        <section class="workspace-group" data-workspace="{{$id}}">
+          <header class="workspace-head">
+            <div class="workspace-title">
+              <span class="workspace-mark" aria-hidden="true"></span>
+              <div>
+                <h2>{{.Name}}</h2>
+                <p>{{.Path}}</p>
               </div>
-              <form method="post" action="/delete" onsubmit="return confirm('Remove this article?')">
-                <input type="hidden" name="filename" value="{{.Filename}}">
-                <button type="submit" class="secondary outline remove-btn">Remove</button>
-              </form>
             </div>
-            <a class="toy-card" href="/{{.Filename}}">
-              <h2>{{.Title}}</h2>
-              <p>{{.Summary}}</p>
-            </a>
-          </article>
-        {{end}}
-      {{else}}
-        <article class="note-card">No notes yet. The next render will show up here.</article>
+            <span class="workspace-count">{{len .Articles}} {{if eq (len .Articles) 1}}note{{else}}notes{{end}}</span>
+          </header>
+          {{if eq .Status.State "generating"}}
+            <article class="status-banner generating">
+              <strong>Writing {{.Status.Title}}</strong>
+              <p>The explanation is still rendering.</p>
+            </article>
+          {{end}}
+          {{if eq .Status.State "error"}}
+            <article class="status-banner error">
+              <strong>Could not generate {{.Status.Title}}</strong>
+              <p>{{.Status.Error}}</p>
+            </article>
+          {{end}}
+          {{if eq .Status.State "done"}}
+            <article class="status-banner done">
+              <strong>Primary agent finished</strong>
+              <p>{{if and .Status.Title .Status.Message}}{{.Status.Title}} — {{.Status.Message}}{{else if .Status.Title}}{{.Status.Title}}{{else if .Status.Message}}{{.Status.Message}}{{else}}The coding job is finished.{{end}}</p>
+            </article>
+          {{end}}
+          <div class="catalog">
+            {{if .Articles}}
+              {{range .Articles}}
+                <article class="note-card">
+                  <div class="note-top">
+                    <div class="meta">
+                      <span class="chip">{{styleLabel .Style}}</span>
+                      <span>{{formatTime .CreatedAt}}</span>
+                    </div>
+                    <form method="post" action="/delete" onsubmit="return confirm('Remove this article?')">
+                      <input type="hidden" name="workspace" value="{{$id}}">
+                      <input type="hidden" name="filename" value="{{if .ID}}{{.ID}}{{else}}{{.Filename}}{{end}}">
+                      <button type="submit" class="secondary outline remove-btn">Remove</button>
+                    </form>
+                  </div>
+                  <a class="toy-card" href="/w/{{$id}}/{{if .ID}}{{.ID}}{{else}}{{.Filename}}{{end}}">
+                    <h2>{{.Title}}</h2>
+                    <p>{{.Summary}}</p>
+                  </a>
+                </article>
+              {{end}}
+            {{else}}
+              <article class="note-card">No notes yet in this workspace.</article>
+            {{end}}
+          </div>
+        </section>
       {{end}}
-    </section>
+    {{else}}
+      <div id="job-status">
+      {{if eq .Status.State "generating"}}
+        <article class="status-banner generating">
+          <strong>Writing {{.Status.Title}}</strong>
+          <p>The explanation is still rendering.</p>
+        </article>
+      {{end}}
+      {{if eq .Status.State "error"}}
+        <article class="status-banner error">
+          <strong>Could not generate {{.Status.Title}}</strong>
+          <p>{{.Status.Error}}</p>
+        </article>
+      {{end}}
+      {{if eq .Status.State "done"}}
+        <article class="status-banner done">
+          <strong>Primary agent finished</strong>
+          <p>{{if and .Status.Title .Status.Message}}{{.Status.Title}} — {{.Status.Message}}{{else if .Status.Title}}{{.Status.Title}}{{else if .Status.Message}}{{.Status.Message}}{{else}}The coding job is finished.{{end}}</p>
+        </article>
+      {{end}}
+      </div>
+      <section class="catalog" id="list">
+        {{if .Articles}}
+          {{range .Articles}}
+            <article class="note-card">
+              <div class="note-top">
+                <div class="meta">
+                  <span class="chip">{{styleLabel .Style}}</span>
+                  <span>{{formatTime .CreatedAt}}</span>
+                </div>
+                <form method="post" action="/delete" onsubmit="return confirm('Remove this article?')">
+                  <input type="hidden" name="filename" value="{{.Filename}}">
+                  <button type="submit" class="secondary outline remove-btn">Remove</button>
+                </form>
+              </div>
+              <a class="toy-card" href="/{{.Filename}}">
+                <h2>{{.Title}}</h2>
+                <p>{{.Summary}}</p>
+              </a>
+            </article>
+          {{end}}
+        {{else}}
+          <article class="note-card">No notes yet. The next render will show up here.</article>
+        {{end}}
+      </section>
+    {{end}}
+    </div>
   </main>
   <script>
     let lastManifest = "";
+    function styleLabel(style) {
+      return (!style || style === "article") ? "Explanation" : style;
+    }
+    function formatTime(raw) {
+      const d = new Date(raw);
+      if (Number.isNaN(d.getTime())) return raw || "";
+      return d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+    }
     function statusBanner(status) {
       if (!status || !status.state) return null;
       const banner = document.createElement("article");
@@ -86,24 +158,114 @@
       banner.append(strong, p);
       return banner;
     }
+    function noteCard(workspaceID, article) {
+      const card = document.createElement("article");
+      card.className = "note-card";
+      const top = document.createElement("div");
+      top.className = "note-top";
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      const chip = document.createElement("span");
+      chip.className = "chip";
+      chip.textContent = styleLabel(article.style);
+      const time = document.createElement("span");
+      time.textContent = formatTime(article.created_at);
+      meta.append(chip, time);
+      const form = document.createElement("form");
+      form.method = "post";
+      form.action = "/delete";
+      form.addEventListener("submit", function (event) {
+        if (!confirm("Remove this article?")) event.preventDefault();
+      });
+      if (workspaceID) {
+        const workspace = document.createElement("input");
+        workspace.type = "hidden";
+        workspace.name = "workspace";
+        workspace.value = workspaceID;
+        form.append(workspace);
+      }
+      const filename = document.createElement("input");
+      filename.type = "hidden";
+      filename.name = "filename";
+      filename.value = article.id || article.filename;
+      const button = document.createElement("button");
+      button.type = "submit";
+      button.className = "secondary outline remove-btn";
+      button.textContent = "Remove";
+      form.append(filename, button);
+      top.append(meta, form);
+      const link = document.createElement("a");
+      link.className = "toy-card";
+      const articleKey = article.id || article.filename;
+      link.href = workspaceID ? "/w/" + workspaceID + "/" + articleKey : "/" + articleKey;
+      const title = document.createElement("h2");
+      title.textContent = article.title || article.filename;
+      const summary = document.createElement("p");
+      summary.textContent = article.summary || "";
+      link.append(title, summary);
+      card.append(top, link);
+      return card;
+    }
+    function renderGroups(groups) {
+      const root = document.getElementById("catalog-root");
+      if (!root) return;
+      root.replaceChildren();
+      if (!groups.length) {
+        const empty = document.createElement("article");
+        empty.className = "note-card";
+        empty.textContent = "No notes yet. The next render will show up here.";
+        root.append(empty);
+        return;
+      }
+      for (const group of groups) {
+        const section = document.createElement("section");
+        section.className = "workspace-group";
+        section.dataset.workspace = group.id;
+        const head = document.createElement("header");
+        head.className = "workspace-head";
+        const title = document.createElement("div");
+        title.className = "workspace-title";
+        const mark = document.createElement("span");
+        mark.className = "workspace-mark";
+        mark.setAttribute("aria-hidden", "true");
+        const copy = document.createElement("div");
+        const name = document.createElement("h2");
+        name.textContent = group.name || group.id;
+        const path = document.createElement("p");
+        path.textContent = group.path || "";
+        copy.append(name, path);
+        title.append(mark, copy);
+        const articles = group.articles || [];
+        const count = document.createElement("span");
+        count.className = "workspace-count";
+        count.textContent = articles.length + (articles.length === 1 ? " note" : " notes");
+        head.append(title, count);
+        section.append(head);
+        const banner = statusBanner(group.status);
+        if (banner) section.append(banner);
+        const list = document.createElement("div");
+        list.className = "catalog";
+        if (!articles.length) {
+          const empty = document.createElement("article");
+          empty.className = "note-card";
+          empty.textContent = "No notes yet in this workspace.";
+          list.append(empty);
+        } else {
+          for (const article of articles) list.append(noteCard(group.id, article));
+        }
+        section.append(list);
+        root.append(section);
+      }
+    }
     async function refresh() {
       try {
-        const [manifestRes, statusRes] = await Promise.all([
-          fetch("/manifest.json", { cache: "no-store" }),
-          fetch("/status.json", { cache: "no-store" }),
-        ]);
-        if (statusRes.ok) {
-          const mount = document.getElementById("job-status");
-          if (mount) {
-            mount.replaceChildren();
-            const banner = statusBanner(await statusRes.json());
-            if (banner) mount.append(banner);
-          }
-        }
+        const manifestRes = await fetch("/manifest.json", { cache: "no-store" });
         if (!manifestRes.ok) return;
         const manifest = await manifestRes.text();
-        if (!lastManifest) { lastManifest = manifest; return; }
-        if (manifest !== lastManifest) { lastManifest = manifest; }
+        if (manifest === lastManifest) return;
+        lastManifest = manifest;
+        const data = JSON.parse(manifest);
+        renderGroups(Array.isArray(data) ? [{ id: "", name: "Workspace", path: "", articles: data, status: null }] : (data.workspaces || []));
       } catch (_) {}
     }
     setInterval(refresh, 2000);

@@ -13,6 +13,7 @@
       <li><span class="chip">Explanation</span></li>
       <li>
         <form method="post" action="/delete" onsubmit="return confirm('Remove this article?')">
+          <input type="hidden" name="workspace" id="article-workspace">
           <input type="hidden" name="filename" id="article-file">
           <button type="submit" class="secondary outline remove-btn">Remove</button>
         </form>
@@ -29,10 +30,13 @@
     </article>
   </main>
   <script>
-    document.getElementById("article-file").value = location.pathname.replace(/^\//, "");
+    const pathParts = location.pathname.split("/").filter(Boolean);
+    document.getElementById("article-file").value = (pathParts[pathParts.length - 1] || "").replace(/\.html$/, "");
+    if (pathParts[0] === "w") document.getElementById("article-workspace").value = pathParts[1] || "";
+    const statusURL = (pathParts[0] === "w" && pathParts[1]) ? "/w/" + pathParts[1] + "/status.json" : "/status.json";
     async function refreshStatus() {
       try {
-        const res = await fetch("/status.json", { cache: "no-store" });
+        const res = await fetch(statusURL, { cache: "no-store" });
         const mount = document.getElementById("job-status");
         if (!mount) return;
         mount.replaceChildren();

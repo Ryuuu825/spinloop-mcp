@@ -23,6 +23,15 @@ type Page struct {
 type CatalogPage struct {
 	Articles []Article
 	Status   Status
+	Groups   []WorkspaceGroup
+}
+
+type WorkspaceGroup struct {
+	ID       string
+	Name     string
+	Path     string
+	Articles []Article
+	Status   Status
 }
 
 var (
@@ -52,6 +61,54 @@ func RenderArticle(title, summary, fragment string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+const articleStatusSnippet = `<script>
+    const articleFile = document.getElementById("article-file");
+    const articleWorkspace = document.getElementById("article-workspace");
+    const pathParts = location.pathname.split("/").filter(Boolean);
+    if (articleFile) articleFile.value = (pathParts[pathParts.length - 1] || "").replace(/\.html$/, "");
+    if (articleWorkspace && pathParts[0] === "w") articleWorkspace.value = pathParts[1] || "";
+    const statusURL = (pathParts[0] === "w" && pathParts[1]) ? "/w/" + pathParts[1] + "/status.json" : "/status.json";
+    function renderJobStatus(status) {
+      const mount = document.getElementById("job-status");
+      if (!mount) return;
+      mount.replaceChildren();
+      if (!status || !status.state) return;
+      const banner = document.createElement("article");
+      banner.className = "status-banner " + status.state;
+      const strong = document.createElement("strong");
+      const p = document.createElement("p");
+      if (status.state === "generating") {
+        strong.textContent = "Writing " + (status.title || "");
+        p.textContent = "The explanation is still rendering.";
+      } else if (status.state === "error") {
+        strong.textContent = "Could not generate " + (status.title || "");
+        p.textContent = status.error || "";
+      } else if (status.state === "done") {
+        strong.textContent = "Primary agent finished";
+        const parts = [];
+        if (status.title) parts.push(status.title);
+        if (status.message) parts.push(status.message);
+        p.textContent = parts.join(" — ") || "The coding job is finished.";
+      } else {
+        return;
+      }
+      banner.append(strong, p);
+      mount.append(banner);
+    }
+    async function refreshStatus() {
+      try {
+        const res = await fetch(statusURL, { cache: "no-store" });
+        if (!res.ok) {
+          renderJobStatus(null);
+          return;
+        }
+        renderJobStatus(await res.json());
+      } catch (_) {}
+    }
+    setInterval(refreshStatus, 2000);
+    refreshStatus();
+  </script>`
+
 func RefreshEmbeddedCSS(page []byte, css string) []byte {
 	html := string(page)
 	start := strings.Index(html, "<style>")
@@ -62,49 +119,13 @@ func RefreshEmbeddedCSS(page []byte, css string) []byte {
 	return []byte(html[:start] + "<style>" + css + html[end:])
 }
 
-const articleStatusSnippet = `<script>
-    const articleFile = document.getElementById("article-file");
-    if (articleFile) articleFile.value = location.pathname.replace(/^\//, "");
-    async function refreshStatus() {
-      try {
-        const res = await fetch("/status.json", { cache: "no-store" });
-        const mount = document.getElementById("job-status");
-        if (!mount) return;
-        mount.replaceChildren();
-        if (!res.ok) return;
-        const status = await res.json();
-        if (!status || !status.state) return;
-        const banner = document.createElement("article");
-        banner.className = "status-banner " + status.state;
-        const strong = document.createElement("strong");
-        const p = document.createElement("p");
-        if (status.state === "generating") {
-          strong.textContent = "Writing " + (status.title || "");
-          p.textContent = "The explanation is still rendering.";
-        } else if (status.state === "error") {
-          strong.textContent = "Could not generate " + (status.title || "");
-          p.textContent = status.error || "";
-        } else if (status.state === "done") {
-          strong.textContent = "Primary agent finished";
-          const parts = [];
-          if (status.title) parts.push(status.title);
-          if (status.message) parts.push(status.message);
-          p.textContent = parts.join(" — ") || "The coding job is finished.";
-        } else {
-          return;
-        }
-        banner.append(strong, p);
-        mount.append(banner);
-      } catch (_) {}
-    }
-    setInterval(refreshStatus, 2000);
-    refreshStatus();
-  </script>`
-
 func InjectArticleStatus(page []byte) []byte {
 	html := string(page)
 	if !strings.Contains(html, `id="job-status"`) {
 		html = strings.Replace(html, `<main class="container">`, `<main class="container">`+"\n    "+`<div id="job-status"></div>`, 1)
+	}
+	if !strings.Contains(html, `id="article-workspace"`) {
+		html = strings.Replace(html, `<input type="hidden" name="filename" id="article-file">`, `<input type="hidden" name="workspace" id="article-workspace"><input type="hidden" name="filename" id="article-file">`, 1)
 	}
 	html = stripStatusScripts(html)
 	html = strings.Replace(html, "</body>", articleStatusSnippet+"\n</body>", 1)
@@ -122,7 +143,7 @@ func stripStatusScripts(html string) string {
 			return html
 		}
 		end := start + relEnd + len("</script>")
-		if strings.Contains(html[start:end], "renderJobStatus") || strings.Contains(html[start:end], "refreshStatus") {
+		if strings.Contains(html[start:end], "renderJobStatus") {
 			html = html[:start] + html[end:]
 			continue
 		}
@@ -130,6 +151,7 @@ func stripStatusScripts(html string) string {
 		if next < 0 {
 			return html
 		}
+		// Keep non-status scripts and continue scanning after them.
 		prefix := html[:end]
 		rest := stripStatusScripts(html[end:])
 		return prefix + rest
@@ -137,12 +159,20 @@ func stripStatusScripts(html string) string {
 }
 
 func RenderCatalog(articles []Article, status Status) ([]byte, error) {
+	return renderCatalogPage(CatalogPage{Articles: articles, Status: status})
+}
+
+func RenderGroupedCatalog(groups []WorkspaceGroup) ([]byte, error) {
+	return renderCatalogPage(CatalogPage{Groups: groups})
+}
+
+func renderCatalogPage(page CatalogPage) ([]byte, error) {
 	t, err := templates()
 	if err != nil {
 		return nil, err
 	}
 	var buf bytes.Buffer
-	if err := t.ExecuteTemplate(&buf, "index.html", CatalogPage{Articles: articles, Status: status}); err != nil {
+	if err := t.ExecuteTemplate(&buf, "index.html", page); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
