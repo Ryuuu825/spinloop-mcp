@@ -55,15 +55,17 @@ func System() string {
 
 func User(title, summary, files string) string {
 	var b strings.Builder
-	b.WriteString("Title: ")
+	b.WriteString("<title>\n")
 	b.WriteString(strings.TrimSpace(title))
-	b.WriteString("\nSummary:\n")
+	b.WriteString("\n</title>\n\n<summary>\n")
 	b.WriteString(strings.TrimSpace(summary))
+	b.WriteString("\n</summary>\n")
 	if strings.TrimSpace(files) != "" {
-		b.WriteString("\n\nFile excerpts:\n")
+		b.WriteString("\n<file_excerpts>\n")
 		b.WriteString(strings.TrimSpace(files))
+		b.WriteString("\n</file_excerpts>\n")
 	}
-	b.WriteString("\n\nReturn the waiting-note JSON for this handoff.")
+	b.WriteString("\n用輕鬆的香港廣東話，只根據以上已知內容整理，不要腦補。why 寫具體一點，其餘保持簡短。直接回傳純 JSON，不要加 markdown 標記。")
 	return b.String()
 }
 
