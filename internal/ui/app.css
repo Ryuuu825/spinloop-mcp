@@ -272,6 +272,116 @@ nav form {
   font-size: 1.4rem;
 }
 
+main.article-page {
+  max-width: 76rem;
+}
+
+.article-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem);
+  gap: 1rem;
+  align-items: start;
+}
+
+.article-main .explain {
+  max-width: none;
+}
+
+.prompt-panel {
+  position: sticky;
+  top: 3.5rem;
+  display: grid;
+  gap: .55rem;
+  padding: .85rem .9rem .95rem;
+  border: 1px solid var(--spin-line);
+  border-radius: 1.1rem;
+  background: var(--spin-card);
+  box-shadow: 0 10px 30px #1c24300a;
+}
+
+.prompt-head h2 {
+  margin: 0;
+  font-size: 1.02rem;
+  letter-spacing: -0.03em;
+}
+
+.prompt-head p {
+  margin: .15rem 0 0;
+  color: var(--spin-muted);
+  font-size: .78rem;
+}
+
+.prompt-chat {
+  display: grid;
+  gap: .45rem;
+  max-height: 22rem;
+  overflow: auto;
+}
+
+.prompt-turn {
+  display: grid;
+  gap: .35rem;
+}
+
+.prompt-msg {
+  margin: 0;
+  padding: .45rem .55rem .5rem;
+  border: 1px solid var(--spin-line);
+  border-radius: .7rem;
+  background: #fbfcfe;
+}
+
+.prompt-msg.you {
+  background: #f4f7fb;
+}
+
+.prompt-msg.model {
+  border-left: 3px solid #2563eb;
+  background: #f8fbff;
+}
+
+.prompt-msg strong {
+  display: block;
+  margin: 0 0 .15rem;
+  font-size: .72rem;
+  letter-spacing: -0.02em;
+}
+
+.prompt-msg p {
+  margin: 0;
+  white-space: pre-wrap;
+  font-size: .84rem;
+  line-height: 1.45;
+}
+
+.prompt-panel textarea {
+  min-height: 10rem;
+  margin: 0;
+  resize: vertical;
+  background: #fbfcfe;
+  font-size: .9rem;
+  line-height: 1.5;
+}
+
+.prompt-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: .45rem;
+}
+
+.prompt-actions .muted {
+  margin-right: auto;
+  font-size: .75rem;
+}
+
+.prompt-actions button {
+  width: auto;
+  margin: 0;
+  padding: .32rem .7rem;
+  font-size: .8rem;
+}
+
 .explain {
   max-width: 42rem;
   padding: 1.2rem 1.3rem 1.4rem;
@@ -467,6 +577,17 @@ nav form {
 }
 
 @media (max-width: 800px) {
+  .article-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .prompt-panel {
+    position: static;
+  }
+
+  .prompt-panel textarea {
+    min-height: 12rem;
+  }
 
   .settings-grid {
     grid-template-columns: 1fr;

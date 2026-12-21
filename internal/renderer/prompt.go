@@ -1,0 +1,164 @@
+package renderer
+
+import "strings"
+
+const promptPanelHTML = `<aside class="prompt-panel">
+      <header class="prompt-head">
+        <h2>Next prompt</h2>
+        <p>Write the prompt for the next primary chat.</p>
+      </header>
+      <textarea id="next-prompt" rows="10" placeholder="Write the next prompt here."></textarea>
+      <div class="prompt-actions">
+        <span id="prompt-status" class="muted"></span>
+        <button type="button" id="prompt-copy" class="secondary outline">Copy</button>
+        <button type="button" id="prompt-save" class="secondary outline">Save</button>
+      </div>
+    </aside>`
+
+const promptPanelScript = `<script>
+    function nextPromptURL() {
+      const parts = location.pathname.split("/").filter(Boolean);
+      if (parts[0] === "w" && parts[1]) return "/w/" + parts[1] + "/next-prompt";
+      return "/next-prompt";
+    }
+    function setPromptStatus(text) {
+      const mount = document.getElementById("prompt-status");
+      if (mount) mount.textContent = text || "";
+    }
+    async function loadNextPrompt() {
+      const box = document.getElementById("next-prompt");
+      if (!box) return;
+      try {
+        const res = await fetch(nextPromptURL(), { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        box.value = data.prompt || "";
+      } catch (_) {}
+    }
+    async function saveNextPrompt() {
+      const box = document.getElementById("next-prompt");
+      if (!box) return;
+      setPromptStatus("Saving…");
+      try {
+        const res = await fetch(nextPromptURL(), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt: box.value })
+        });
+        setPromptStatus(res.ok ? "Saved" : "Could not save");
+      } catch (_) {
+        setPromptStatus("Could not save");
+      }
+    }
+    async function copyNextPrompt() {
+      const box = document.getElementById("next-prompt");
+      try {
+        await navigator.clipboard.writeText(box ? box.value : "");
+        setPromptStatus("Copied");
+      } catch (_) {
+        if (box) box.select();
+        setPromptStatus("Select and copy");
+      }
+    }
+    const promptBox = document.getElementById("next-prompt");
+    const promptSave = document.getElementById("prompt-save");
+    const promptCopy = document.getElementById("prompt-copy");
+    if (promptSave) promptSave.addEventListener("click", saveNextPrompt);
+    if (promptCopy) promptCopy.addEventListener("click", copyNextPrompt);
+    if (promptBox) {
+      let timer = 0;
+      promptBox.addEventListener("input", function () {
+        setPromptStatus("Unsaved");
+        clearTimeout(timer);
+        timer = setTimeout(saveNextPrompt, 600);
+      });
+    }
+    loadNextPrompt();
+  </script>`
+
+func EnsurePromptPanel(page string) string {
+	if !strings.Contains(page, `id="next-prompt"`) {
+		page = addArticlePageClass(page)
+		page = wrapArticleLayout(page)
+	} else {
+		page = refreshPromptPanel(page)
+	}
+	page = refreshPromptScript(page)
+	return page
+}
+
+func addArticlePageClass(page string) string {
+	if strings.Contains(page, `class="container article-page"`) {
+		return page
+	}
+	return strings.Replace(page, `<main class="container">`, `<main class="container article-page">`, 1)
+}
+
+func wrapArticleLayout(page string) string {
+	if strings.Contains(page, `class="article-layout"`) {
+		if !strings.Contains(page, `id="next-prompt"`) {
+			return strings.Replace(page, "</main>", promptPanelHTML+"\n  </main>", 1)
+		}
+		return page
+	}
+	start := strings.Index(page, `<header class="page-head">`)
+	if start < 0 {
+		start = strings.Index(page, `<article class="explain">`)
+	}
+	mainEnd := strings.Index(page, "</main>")
+	if start < 0 || mainEnd < 0 || start > mainEnd {
+		return page
+	}
+	end := strings.LastIndex(page[:mainEnd], "</article>")
+	if end < 0 || end < start {
+		return page
+	}
+	end += len("</article>")
+	var b strings.Builder
+	b.WriteString(page[:start])
+	b.WriteString(`<div class="article-layout">` + "\n    <div class=\"article-main\">\n    ")
+	b.WriteString(page[start:end])
+	b.WriteString("\n    </div>\n    ")
+	b.WriteString(promptPanelHTML)
+	b.WriteString("\n  </div>")
+	b.WriteString(page[end:])
+	return b.String()
+}
+
+func refreshPromptPanel(page string) string {
+	start := strings.Index(page, `<aside class="prompt-panel">`)
+	if start < 0 {
+		return page
+	}
+	end := strings.Index(page[start:], "</aside>")
+	if end < 0 {
+		return page
+	}
+	end += start + len("</aside>")
+	return page[:start] + promptPanelHTML + page[end:]
+}
+
+func refreshPromptScript(page string) string {
+	for {
+		start := strings.Index(page, "<script>")
+		if start < 0 {
+			break
+		}
+		relEnd := strings.Index(page[start:], "</script>")
+		if relEnd < 0 {
+			break
+		}
+		end := start + relEnd + len("</script>")
+		if strings.Contains(page[start:end], "loadNextPrompt") {
+			page = page[:start] + page[end:]
+			continue
+		}
+		next := strings.Index(page[end:], "<script>")
+		if next < 0 {
+			break
+		}
+		prefix := page[:end]
+		return prefix + refreshPromptScript(page[end:])
+	}
+	return strings.Replace(page, "</body>", promptPanelScript+"\n</body>", 1)
+}

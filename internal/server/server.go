@@ -146,6 +146,22 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		s.handleDelete(w, r)
 		return
 	}
+	if r.URL.Path == "/next-prompt" {
+		s.handleNextPrompt(w, r, s.rootDir())
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/w/") {
+		rest := strings.TrimPrefix(r.URL.Path, "/w/")
+		if id, name, ok := strings.Cut(rest, "/"); ok && name == "next-prompt" {
+			dir, found := s.workspaceDir(id)
+			if !found {
+				http.NotFound(w, r)
+				return
+			}
+			s.handleNextPrompt(w, r, dir)
+			return
+		}
+	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -406,6 +422,40 @@ func (s *Server) workspaceDir(id string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+func (s *Server) handleNextPrompt(w http.ResponseWriter, r *http.Request, dir string) {
+	if dir == "" {
+		http.Error(w, "catalog unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+		prompt, err := renderer.ReadNextPrompt(dir)
+		if err != nil {
+			http.Error(w, "could not read prompt", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(map[string]string{"prompt": prompt})
+	case http.MethodPost:
+		r.Body = http.MaxBytesReader(w, r.Body, 40<<10)
+		var payload struct {
+			Prompt string `json:"prompt"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			http.Error(w, "could not read prompt", http.StatusBadRequest)
+			return
+		}
+		if err := renderer.WriteNextPrompt(dir, payload.Prompt); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(map[string]string{"prompt": payload.Prompt})
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
 }
 
 func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {

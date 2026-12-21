@@ -311,6 +311,40 @@ func loadStatus(dir string) Status {
 	return status
 }
 
+const (
+	nextPromptFile  = "next-prompt.txt"
+	nextPromptLimit = 32 << 10
+)
+
+func ReadNextPrompt(dir string) (string, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, nextPromptFile))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", nil
+		}
+		return "", err
+	}
+	return string(raw), nil
+}
+
+func WriteNextPrompt(dir, text string) error {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	if len(text) > nextPromptLimit {
+		return fmt.Errorf("prompt is too long")
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	path := filepath.Join(dir, nextPromptFile)
+	if strings.TrimSpace(text) == "" {
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+	return atomicWrite(path, []byte(text))
+}
+
 func ReadCatalog(dir string) ([]Article, Status, error) {
 	articles, err := loadManifest(dir)
 	if err != nil {

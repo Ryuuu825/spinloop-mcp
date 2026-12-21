@@ -27,6 +27,7 @@ func PrepareArticle(page []byte) []byte {
 	htmlPage := GraphifyWalkthrough(string(page))
 	htmlPage = WatchifyNotes(htmlPage)
 	htmlPage = string(InjectArticleStatus([]byte(htmlPage)))
+	htmlPage = EnsurePromptPanel(htmlPage)
 	htmlPage = EnsureMermaid(htmlPage)
 	return []byte(htmlPage)
 }

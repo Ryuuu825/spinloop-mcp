@@ -354,6 +354,56 @@ func TestServesMermaidAndWalkthroughGraph(t *testing.T) {
 	}
 }
 
+func TestNextPromptSaveAndLoad(t *testing.T) {
+	isolateRegistry(t)
+	workspace := t.TempDir()
+	archive := &renderer.Archive{}
+	html, err := renderer.RenderArticle("Token refresh", "sample summary", `<p>Keep this note.</p>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := archive.WriteToy(workspace, "article", "Token refresh", "sample summary", html); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.RegisterWorkspace(workspace); err != nil {
+		t.Fatal(err)
+	}
+	id := config.WorkspaceID(workspace)
+
+	s := New(nil)
+	s.SetArchive(archive)
+	s.SetRoot(renderer.Dir(workspace))
+	if err := s.Start(18232); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := http.Post(s.URL()+"/w/"+id+"/next-prompt", "application/json", strings.NewReader(`{"prompt":"Revise the catalog copy."}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("save status %d", resp.StatusCode)
+	}
+
+	got, err := http.Get(s.URL() + "/w/" + id + "/next-prompt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer got.Body.Close()
+	body, _ := io.ReadAll(got.Body)
+	if got.StatusCode != 200 || !strings.Contains(string(body), "Revise the catalog copy.") {
+		t.Fatalf("load status %d body %q", got.StatusCode, body)
+	}
+	saved, err := renderer.ReadNextPrompt(renderer.Dir(workspace))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved != "Revise the catalog copy." {
+		t.Fatalf("saved prompt %q", saved)
+	}
+}
+
 func TestWaitingPageDoesNotMetaRefresh(t *testing.T) {
 	isolateRegistry(t)
 	s := New(nil)

@@ -31,6 +31,9 @@ func TestRenderArticle(t *testing.T) {
 	if !strings.Contains(text, `status.json`) {
 		t.Fatal("article should poll status.json")
 	}
+	if !strings.Contains(text, `id="next-prompt"`) {
+		t.Fatal("missing next prompt textarea")
+	}
 }
 
 func TestDoneStatusVisibleOnCatalog(t *testing.T) {
@@ -356,5 +359,42 @@ func TestGroupedCatalogShowsWorkspacePanel(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Fatalf("grouped catalog missing %q", want)
 		}
+	}
+}
+
+func TestEnsurePromptPanel(t *testing.T) {
+	old := `<html><body><main class="container"><div id="job-status"></div><header class="page-head"><h1>Old note</h1></header><article class="explain"><p>Hi</p></article></main></body></html>`
+	got := EnsurePromptPanel(old)
+	for _, want := range []string{`class="container article-page"`, `class="article-layout"`, `id="next-prompt"`, "Next prompt"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("prompt panel missing %q: %s", want, got)
+		}
+	}
+	if strings.Count(got, `id="next-prompt"`) != 1 {
+		t.Fatalf("prompt panel injected twice: %s", got)
+	}
+}
+
+func TestNextPromptFile(t *testing.T) {
+	dir := t.TempDir()
+	if err := WriteNextPrompt(dir, "Please tighten the article layout."); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadNextPrompt(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "Please tighten the article layout." {
+		t.Fatalf("got %q", got)
+	}
+	if err := WriteNextPrompt(dir, "  "); err != nil {
+		t.Fatal(err)
+	}
+	got, err = ReadNextPrompt(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "" {
+		t.Fatalf("empty prompt remained: %q", got)
 	}
 }

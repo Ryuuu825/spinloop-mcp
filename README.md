@@ -63,4 +63,6 @@ Call this when the primary coding agent finishes. Spinloop shows a "Primary agen
 
 Each project keeps its notes in `<workspace>/.agent/spinloop/`. The catalog groups every workspace that has been opened by a tool call, so several projects can stay visible at the same time.
 
+Article pages keep the explanation on the left and a **Next prompt** panel on the right. Save stores the text in `<workspace>/.agent/spinloop/next-prompt.txt` for the next primary chat. Copy puts that text on the clipboard.
+
 Optional env: `SPINLOOP_BASE_URL`, `SPINLOOP_API_KEY`, `SPINLOOP_MODEL`, `SPINLOOP_TIMEOUT` (seconds, default 120), `SPINLOOP_PORT` (default 7432), `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`.
