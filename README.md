@@ -6,6 +6,16 @@
 
 Spinloop is a local MCP server. While a coding agent works, it writes a short waiting note and files it in a localhost catalog.
 
+![Catalog of session notes grouped by workspace](docs/images/catalog.png)
+
+Open a note to read the waiting article. The right side revises the next prompt.
+
+![Waiting note with flowchart, watch cards, and Revise panel](docs/images/article.png)
+
+Each workspace also has a Map page for 5W1H, file connections, and Ask.
+
+![Workspace map with 5W1H and file graph](docs/images/map.png)
+
 ```bash
 make build
 ```
