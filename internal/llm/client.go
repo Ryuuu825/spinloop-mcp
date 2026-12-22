@@ -15,7 +15,7 @@ import (
 	"spinloop-mcp/internal/config"
 )
 
-const userAgent = "spinloop-mcp/1.0.0"
+const userAgent = "spinloop-mcp/1.1.0"
 
 type Client struct {
 	cfg        *config.Store

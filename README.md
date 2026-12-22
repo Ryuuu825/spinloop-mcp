@@ -1,6 +1,6 @@
 # spinloop-mcp
 
-1.0.0. Licensed under MIT. Release notes are in `CHANGELOG.md`. This release lives on `release/1.0.0` and is tagged `v1.0.0`.
+1.1.0. Licensed under MIT. Release notes are in `CHANGELOG.md`. This release lives on `release/1.1.0` and is tagged `v1.1.0`.
 
 Local MCP server that turns a short coding handoff into an explanation page and files it in a localhost catalog. The explain model returns a short JSON waiting note. Spinloop renders it as a 在做什麼 intro, a 怎麼走 flowchart, a longer 解釋 section, and optional 注意 cards.
 

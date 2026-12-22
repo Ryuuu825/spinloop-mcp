@@ -68,7 +68,7 @@ func main() {
 		return
 	}
 
-	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "spinloop-mcp", Version: "1.0.0"}, nil)
+	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "spinloop-mcp", Version: "1.1.0"}, nil)
 	mcp.AddTool(mcpServer, &mcp.Tool{
 		Name:        "render_visual_toy",
 		Description: "Queue a short explanation page for the current coding task. Pass a brief summary; the secondary model writes the article. Returns immediately; open the local Spinloop catalog to read it.",

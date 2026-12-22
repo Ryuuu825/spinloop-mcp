@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0
+
+- GitHub Actions runs tests, vet, and a build on pushes and pull requests.
+- Pushing a `v*` tag builds Linux, macOS, and Windows binaries and attaches them to the GitHub Release for that tag.
+
 ## 1.0.0
 
 Local MCP server and localhost catalog for coding handoffs.
