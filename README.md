@@ -1,5 +1,7 @@
 # spinloop-mcp
 
+1.0.0. Licensed under MIT. Release notes are in `CHANGELOG.md`. This release lives on `release/1.0.0` and is tagged `v1.0.0`.
+
 Local MCP server that turns a short coding handoff into an explanation page and files it in a localhost catalog. The explain model returns a short JSON waiting note. Spinloop renders it as a 在做什麼 intro, a 怎麼走 flowchart, a longer 解釋 section, and optional 注意 cards.
 
 The primary coding agent only passes a title, a brief summary, the workspace path, and optional file paths. A secondary model writes the article. Generation is non-blocking.
@@ -26,7 +28,20 @@ The process reads settings in this order, later sources win only when the proces
 
 You can also open the catalog and use **Settings**. Saving writes `~/.config/spinloop/.env` and applies the new model settings immediately. A port change needs a restart. Values injected by Cursor MCP `env` still override the file on the next launch.
 
-Copy `.env.example` if you want a project file.
+Copy `.env.example` if you want the OpenCode models in a project file. With no settings file and no process environment, the binary uses these defaults:
+
+| Key | Default |
+| --- | --- |
+| `SPINLOOP_BASE_URL` | `http://localhost:11434/v1` |
+| `SPINLOOP_API_KEY` | `local` |
+| `SPINLOOP_MODEL` | `qwen4-35b-a3b` |
+| `SPINLOOP_EXPLAIN_MODEL` | same as `SPINLOOP_MODEL` |
+| `SPINLOOP_REVISE_MODEL` | same as `SPINLOOP_MODEL` |
+| `SPINLOOP_EMBED_MODEL` | `qwen3-embedding-8b` |
+| `SPINLOOP_TIMEOUT` | `120` |
+| `SPINLOOP_PORT` | `7432` |
+
+`.env.example` sets the explain model to `claude-haiku-5-5`, the revise model to `deepseek-v4.1-flash`, and the embed model to `qwen3-embedding-8b` on `https://opencode.ai/inference/go/openai/v1`.
 
 ## Verify without Cursor
 
