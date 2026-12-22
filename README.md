@@ -1,12 +1,10 @@
 # spinloop-mcp
 
-1.1.0. Licensed under MIT. Release notes are in `CHANGELOG.md`. This release lives on `release/1.1.0` and is tagged `v1.1.0`.
+1.1.0. MIT. Notes are in `CHANGELOG.md`. Tag: `v1.1.0`.
 
-Local MCP server that turns a short coding handoff into an explanation page and files it in a localhost catalog. The explain model returns a short JSON waiting note. Spinloop renders it as a 在做什麼 intro, a 怎麼走 flowchart, a longer 解釋 section, and optional 注意 cards.
+## For humans
 
-The primary coding agent only passes a title, a brief summary, the workspace path, and optional file paths. A secondary model writes the article. Generation is non-blocking.
-
-## Build
+Spinloop is a local MCP server. While a coding agent works, it writes a short waiting note and files it in a localhost catalog.
 
 ```bash
 make build
@@ -14,11 +12,64 @@ make build
 
 Binary: `./bin/spinloop`
 
-GitHub Actions runs `go test ./...`, `go vet ./...`, and a build on `release/**` pushes and on pull requests into those branches. Pushing a `v*` tag from a release branch builds Linux, macOS, and Windows binaries and attaches them to the GitHub Release for that tag.
+Point Cursor at that binary:
 
-## Configure the binary
+```json
+{
+  "mcpServers": {
+    "spinloop": {
+      "command": "/absolute/path/to/spinloop-mcp/bin/spinloop"
+    }
+  }
+}
+```
 
-The process reads settings in this order, later sources win only when the process environment does not already set the key:
+Open the catalog at `http://127.0.0.1:7432/`. Use **Settings** to save model keys. Copy `.env.example` if you want the OpenCode models.
+
+To try it without Cursor:
+
+```bash
+./bin/spinloop -test
+```
+
+Download a release binary from [GitHub Releases](https://github.com/Ryuuu825/spinloop-mcp/releases).
+
+## For agents
+
+Read this section before calling Spinloop or changing this repo.
+
+### MCP tools
+
+Call `render_visual_toy` after planning a function, API, logic, CI/CD, release, or architecture change. Do not edit the main code until the tool returns. Then implement immediately.
+
+- `title`: short feature name
+- `summary`: raw task handoff; a few lines is enough
+- `workspace_path`: absolute path of the current project
+- `files`: optional relative paths the secondary model may read
+
+Call `notify_job_done` once when that coding job finishes.
+
+- `title`: short name of the finished job
+- `workspace_path`: absolute path of the current project
+- `summary`: optional one-line result
+
+Skip those tools for questions, explanations, reviews, docs-only edits, pure rename or typo fixes, and git commits.
+
+The explain model returns JSON. Spinloop renders a 在做什麼 intro, a 怎麼走 flowchart, a longer 解釋 section, and optional 注意 cards. Generation is non-blocking. Notes live in `<workspace>/.agent/spinloop/` under short ids.
+
+### Catalog
+
+The catalog listens on `127.0.0.1:7432` by default and groups every workspace opened by a tool call. Search runs only from **Search** or Enter, and ranks notes with `qwen3-embedding-8b`.
+
+Each workspace has a **Map** page. It reads source, shows a brief, file relationships, and excerpts. **Ask** teaches from those excerpts. Secrets, binaries, `.git`, and `.agent` stay out of the map.
+
+Article pages keep the note on the left and a **Revise** chat on the right. Each article has its own revise session. **Revise** may use the open note as background. **Bad** rewrites the same prompt again without that background. The revised text fills the textarea. The draft autosaves. `/revise` rewrites a pasted draft with no workspace and no stored session.
+
+`notify_job_done` shows a done banner. Catalog and article pages poll status in place. The article page then writes a short recap.
+
+### Config
+
+Settings load in this order. A later source wins only when the process environment does not already set the key:
 
 1. Built-in defaults
 2. `~/.config/spinloop/.env`
@@ -26,9 +77,7 @@ The process reads settings in this order, later sources win only when the proces
 4. `.env` in the current working directory
 5. Process environment variables
 
-You can also open the catalog and use **Settings**. Saving writes `~/.config/spinloop/.env` and applies the new model settings immediately. A port change needs a restart. Values injected by Cursor MCP `env` still override the file on the next launch.
-
-Copy `.env.example` if you want the OpenCode models in a project file. With no settings file and no process environment, the binary uses these defaults:
+Saving **Settings** writes `~/.config/spinloop/.env`. A port change needs a restart. Cursor MCP `env` still overrides the file on the next launch.
 
 | Key | Default |
 | --- | --- |
@@ -41,47 +90,8 @@ Copy `.env.example` if you want the OpenCode models in a project file. With no s
 | `SPINLOOP_TIMEOUT` | `120` |
 | `SPINLOOP_PORT` | `7432` |
 
-`.env.example` sets the explain model to `claude-haiku-5-5`, the revise model to `deepseek-v4.1-flash`, and the embed model to `qwen3-embedding-8b` on `https://opencode.ai/inference/go/openai/v1`.
+Also accepted: `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`. `.env.example` uses `claude-haiku-5-5` to explain, `deepseek-v4.1-flash` to revise, and `qwen3-embedding-8b` to embed on `https://opencode.ai/inference/go/openai/v1`.
 
-## Verify without Cursor
+### CI and release
 
-```bash
-./bin/spinloop -test
-```
-
-Then open the printed catalog URL.
-
-## Cursor MCP
-
-```json
-{
-  "mcpServers": {
-    "spinloop": {
-      "command": "/absolute/path/to/spinloop-mcp/bin/spinloop"
-    }
-  }
-}
-```
-
-Tool: `render_visual_toy`
-
-- `title`: short name of the function or feature
-- `summary`: raw task handoff; a short summary is enough
-- `workspace_path`: absolute path of the current project
-- `files`: optional relative paths the secondary model may read. The article lists the files that were actually read.
-
-Tool: `notify_job_done`
-
-- `title`: short name of the finished job
-- `workspace_path`: absolute path of the current project
-- `summary`: optional one-line result
-
-Call this when the primary coding agent finishes. Spinloop shows a "Primary agent finished" banner on the catalog and article pages, with the job title underneath. Those pages poll the catalog JSON and update the banner in place. The article page then writes a short recap: files touched, what changed, and anything leftover.
-
-Each project keeps its notes in `<workspace>/.agent/spinloop/`. The catalog groups every workspace that has been opened by a tool call, so several projects can stay visible at the same time. Catalog search uses `qwen3-embedding-8b` to rank notes by meaning, and still matches titles, summaries, workspaces, and file paths. Search runs only when you click **Search** or press Enter.
-
-Each workspace panel on the catalog has a **Map** link. That page reads the workspace source, shows a short project brief, how the files connect, and real excerpts. **Ask** searches those excerpts and lets the explain model teach from the matching source. Secrets, binaries, `.git`, and `.agent` stay out of the map. `/map` still opens the current workspace as a fallback.
-
-Article pages keep the explanation on the left and a **Revise** chat on the right. Each article has its own revise session: draft and chat stay with that note, and older sessions from other articles stay hidden. The catalog also has a separate **Revise** page at `/revise`. That page rewrites the draft you paste there, and it may expand a terse draft a little. It does not use a workspace or article, and it does not store a revise chat session. **Revise** keeps the same request. On an article, the open note is only a reference when the draft points at it; the model does not invent a new task from the article. **Bad** sits beside **Revise** and rewrites the prompt again without the article background. The article chat then shows both the original sentences and the revised sentences. The draft autosaves. Copy puts the latest revised text on the clipboard.
-
-Optional env: `SPINLOOP_BASE_URL`, `SPINLOOP_API_KEY`, `SPINLOOP_MODEL`, `SPINLOOP_EXPLAIN_MODEL`, `SPINLOOP_REVISE_MODEL`, `SPINLOOP_EMBED_MODEL`, `SPINLOOP_TIMEOUT` (seconds, default 120), `SPINLOOP_PORT` (default 7432), `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`. `SPINLOOP_EXPLAIN_MODEL` writes the article and the done recap. `SPINLOOP_REVISE_MODEL` rewrites the draft. Either one falls back to `SPINLOOP_MODEL` when unset. `SPINLOOP_EMBED_MODEL` ranks catalog search and defaults to `qwen3-embedding-8b`.
+GitHub Actions runs `go test ./...`, `go vet ./...`, and a build on `release/**` pushes and on pull requests into those branches. A `v*` tag from a release branch builds Linux, macOS, and Windows binaries and attaches them to the GitHub Release for that tag.
