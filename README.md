@@ -12,6 +12,8 @@ make build
 
 Binary: `./bin/spinloop`
 
+GitHub Actions runs `go test ./...`, `go vet ./...`, and a build on pushes and pull requests. Pushing a `v*` tag builds Linux, macOS, and Windows binaries and attaches them to the GitHub Release for that tag.
+
 ## Configure the binary
 
 The process reads settings in this order, later sources win only when the process environment does not already set the key:
