@@ -116,7 +116,7 @@ func readmeLead(root string) string {
 		var parts []string
 		for _, line := range lines {
 			line = strings.TrimSpace(line)
-			if line == "" || strings.HasPrefix(line, "#") {
+			if line == "" || strings.HasPrefix(line, "#") || readmeBanner(line) {
 				if len(parts) > 0 {
 					break
 				}
@@ -132,6 +132,20 @@ func readmeLead(root string) string {
 		}
 	}
 	return ""
+}
+
+func readmeBanner(line string) bool {
+	lower := strings.ToLower(line)
+	if strings.Contains(lower, "licensed under") || strings.Contains(lower, "release notes") {
+		return true
+	}
+	if strings.HasPrefix(line, "[![") {
+		return true
+	}
+	if len(line) >= 5 && line[0] >= '0' && line[0] <= '9' && strings.Contains(line[:5], ".") {
+		return true
+	}
+	return false
 }
 
 func moduleLead(root string) string {

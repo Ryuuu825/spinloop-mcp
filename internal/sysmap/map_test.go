@@ -47,6 +47,18 @@ func TestBuildFindsSearchFunctions(t *testing.T) {
 	}
 }
 
+func TestReadmeLeadSkipsReleaseBanner(t *testing.T) {
+	root := t.TempDir()
+	readme := "# spinloop-mcp\n\n1.1.0. Licensed under MIT. Release notes are in `CHANGELOG.md`.\n\nLocal MCP server that turns a short coding handoff into an explanation page.\n"
+	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte(readme), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := Workspace5W1H(root)
+	if !strings.Contains(got.What, "Local MCP server") || strings.Contains(got.What, "Licensed under MIT") {
+		t.Fatalf("workspace 5W1H what = %q", got.What)
+	}
+}
+
 func TestWorkspaceChange5W1HUsesGitStatus(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("# Demo\n\nA tiny workspace for map tests.\n"), 0o644); err != nil {
