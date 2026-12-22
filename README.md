@@ -14,7 +14,7 @@ make build
 
 Binary: `./bin/spinloop`
 
-GitHub Actions runs `go test ./...`, `go vet ./...`, and a build on pushes and pull requests. Pushing a `v*` tag builds Linux, macOS, and Windows binaries and attaches them to the GitHub Release for that tag.
+GitHub Actions runs `go test ./...`, `go vet ./...`, and a build on `release/**` pushes and on pull requests into those branches. Pushing a `v*` tag from a release branch builds Linux, macOS, and Windows binaries and attaches them to the GitHub Release for that tag.
 
 ## Configure the binary
 

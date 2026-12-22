@@ -2,8 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [master, "release/**"]
+    branches: ["release/**"]
   pull_request:
+    branches: ["release/**"]
 
 jobs:
   test:
