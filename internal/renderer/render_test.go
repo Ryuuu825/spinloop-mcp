@@ -37,6 +37,21 @@ func TestRenderArticle(t *testing.T) {
 	if !strings.Contains(text, `id="prompt-revise"`) {
 		t.Fatal("missing revise panel")
 	}
+	if strings.Contains(text, `id="prompt-good"`) {
+		t.Fatal("article still has a Good toggle")
+	}
+	if !strings.Contains(text, `id="prompt-bad"`) {
+		t.Fatal("missing Bad revise button")
+	}
+	if strings.Contains(text, `id="prompt-save"`) {
+		t.Fatal("article still has a Save button")
+	}
+	if !strings.Contains(text, "box.value = revised") {
+		t.Fatal("article revise should fill the textarea with the revised text")
+	}
+	if strings.Contains(text, `box.value = ""`) {
+		t.Fatal("article revise still clears the textarea")
+	}
 }
 
 func TestNoteFragmentRendersSections(t *testing.T) {
@@ -431,7 +446,7 @@ func TestGroupedCatalogShowsWorkspacePanel(t *testing.T) {
 func TestEnsurePromptPanel(t *testing.T) {
 	old := `<html><body><main class="container"><div id="job-status"></div><header class="page-head"><h1>Old note</h1></header><article class="explain"><p>Hi</p></article></main></body></html>`
 	got := EnsurePromptPanel(old)
-	for _, want := range []string{`class="container article-page"`, `class="article-layout"`, `id="next-prompt"`, `id="prompt-chat"`, `id="prompt-revise"`, "reviseNextPrompt", ">Revise</h2>"} {
+	for _, want := range []string{`class="container article-page"`, `class="article-layout"`, `id="next-prompt"`, `id="prompt-chat"`, `id="prompt-revise"`, `id="prompt-bad"`, "reviseNextPrompt", ">Revise</h2>"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("prompt panel missing %q: %s", want, got)
 		}
@@ -447,6 +462,15 @@ func TestEnsurePromptPanel(t *testing.T) {
 	upgraded := EnsurePromptPanel(stale)
 	if !strings.Contains(upgraded, `id="prompt-revise"`) || !strings.Contains(upgraded, "reviseNextPrompt") {
 		t.Fatalf("stale prompt panel was not upgraded: %s", upgraded)
+	}
+	if !strings.Contains(upgraded, "box.value = revised") || strings.Contains(upgraded, `box.value = ""`) {
+		t.Fatalf("upgraded prompt panel does not fill the textarea: %s", upgraded)
+	}
+	if strings.Contains(upgraded, `id="prompt-save"`) {
+		t.Fatalf("upgraded prompt panel still has Save: %s", upgraded)
+	}
+	if strings.Contains(upgraded, `id="prompt-good"`) || !strings.Contains(upgraded, `id="prompt-bad"`) {
+		t.Fatalf("upgraded prompt panel missing Bad button: %s", upgraded)
 	}
 }
 

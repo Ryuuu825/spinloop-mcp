@@ -155,11 +155,24 @@ func addrInUse(err error) bool {
 	return strings.Contains(strings.ToLower(err.Error()), "address already in use")
 }
 
+func localJS(path string) []byte {
+	switch path {
+	case "/mermaid.min.js":
+		return ui.MermaidJS()
+	case "/marked.min.js":
+		return ui.MarkedJS()
+	case "/purify.min.js":
+		return ui.PurifyJS()
+	default:
+		return nil
+	}
+}
+
 func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/mermaid.min.js" {
+	if body := localJS(r.URL.Path); body != nil {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "public, max-age=86400")
-		_, _ = w.Write(ui.MermaidJS())
+		_, _ = w.Write(body)
 		return
 	}
 	if r.URL.Path == "/settings" {
@@ -562,16 +575,24 @@ func (s *Server) handleRevisePrompt(w http.ResponseWriter, r *http.Request, dir 
 		Title     string `json:"title"`
 		Article   string `json:"article"`
 		ArticleID string `json:"article_id"`
+		Bad       bool   `json:"bad"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 		http.Error(w, "could not read prompt", http.StatusBadRequest)
 		return
 	}
-	title, article := fillArticleContext(dir, payload.ArticleID, payload.Title, payload.Article)
+	title, article := "", ""
+	user := prompts.ReviseStandaloneUser(payload.Prompt)
+	retryUser := prompts.ReviseStandaloneRetryUser(payload.Prompt)
+	if !payload.Bad {
+		title, article = fillArticleContext(dir, payload.ArticleID, payload.Title, payload.Article)
+		user = prompts.ReviseUser(payload.Prompt, title, article)
+		retryUser = prompts.ReviseRetryUser(payload.Prompt, title, article)
+	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
-	revised, err := reviseWithModel(ctx, reviser, payload.Prompt, prompts.ReviseUser(payload.Prompt, title, article), prompts.ReviseRetryUser(payload.Prompt, title, article))
+	revised, err := reviseWithModel(ctx, reviser, payload.Prompt, user, retryUser)
 	if err != nil {
 		log.Printf("prompt revise failed: %v", err)
 		http.Error(w, "could not revise prompt", http.StatusBadGateway)

@@ -2,6 +2,7 @@ package sysmap
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -60,16 +61,28 @@ func TestWorkspaceChange5W1HUsesGitStatus(t *testing.T) {
 		t.Fatalf("change 5W1H %#v", changes)
 	}
 
-	repo := FindRoot()
-	if repo == "" {
-		t.Fatal("missing repo root")
+	runGit(t, root, "init")
+	runGit(t, root, "add", "README.md")
+	runGit(t, root, "-c", "user.name=spinloop", "-c", "user.email=spinloop@test", "commit", "-m", "seed")
+	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("# Demo\n\nA tiny workspace for map tests.\nDirty README.\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	live := WorkspaceChange5W1H(repo)
+
+	live := WorkspaceChange5W1H(root)
 	if strings.Contains(live.What, " EADME.md") || strings.Contains(live.What, "in EADME.md") {
 		t.Fatalf("porcelain path clipped: %q", live.What)
 	}
 	if !strings.Contains(live.What, "README.md") {
 		t.Fatalf("change 5W1H missing README.md: %q", live.What)
+	}
+}
+
+func runGit(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
 }
 

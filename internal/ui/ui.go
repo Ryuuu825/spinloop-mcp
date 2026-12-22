@@ -5,7 +5,7 @@ import (
 	"html/template"
 )
 
-//go:embed pico.min.css app.css mermaid.min.js
+//go:embed pico.min.css app.css mermaid.min.js marked.min.js purify.min.js
 var files embed.FS
 
 func CSS() template.CSS {
@@ -21,7 +21,19 @@ func CSS() template.CSS {
 }
 
 func MermaidJS() []byte {
-	raw, err := files.ReadFile("mermaid.min.js")
+	return embeddedJS("mermaid.min.js")
+}
+
+func MarkedJS() []byte {
+	return embeddedJS("marked.min.js")
+}
+
+func PurifyJS() []byte {
+	return embeddedJS("purify.min.js")
+}
+
+func embeddedJS(name string) []byte {
+	raw, err := files.ReadFile(name)
 	if err != nil {
 		return nil
 	}

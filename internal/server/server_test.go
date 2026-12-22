@@ -345,6 +345,24 @@ func TestServesMermaidAndWalkthroughGraph(t *testing.T) {
 		t.Fatalf("mermaid js status %d", js.StatusCode)
 	}
 
+	for _, asset := range []struct {
+		path string
+		want string
+	}{
+		{"/marked.min.js", "marked v15.0.12"},
+		{"/purify.min.js", "DOMPurify 3.2.6"},
+	} {
+		resp, err := http.Get(s.URL() + asset.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != 200 || !strings.Contains(string(body), asset.want) {
+			t.Fatalf("%s status %d", asset.path, resp.StatusCode)
+		}
+	}
+
 	resp, err := http.Get(s.URL() + "/note.html")
 	if err != nil {
 		t.Fatal(err)
@@ -485,6 +503,19 @@ func TestReviseNextPromptUsesSecondaryModel(t *testing.T) {
 	}
 	if !strings.Contains(reviser.gotUser, "revise this textarea") || !strings.Contains(reviser.gotUser, "Token refresh") || !strings.Contains(reviser.gotUser, "Keep this note.") {
 		t.Fatalf("reviser missing draft context: %q", reviser.gotUser)
+	}
+
+	reviser.gotUser = ""
+	bad, err := http.Post(s.URL()+"/w/"+id+"/next-prompt/revise", "application/json", strings.NewReader(`{"prompt":"revise this textarea","title":"Token refresh","article":"Keep this note.","article_id":"`+articleID+`","bad":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bad.Body.Close()
+	if bad.StatusCode != 200 {
+		t.Fatalf("bad revise status %d", bad.StatusCode)
+	}
+	if !strings.Contains(reviser.gotUser, "revise this textarea") || strings.Contains(reviser.gotUser, "<open_article>") || strings.Contains(reviser.gotUser, "Token refresh") || strings.Contains(reviser.gotUser, "Keep this note.") {
+		t.Fatalf("bad revise still used article context: %q", reviser.gotUser)
 	}
 
 	reviser.gotUser = ""
@@ -886,7 +917,7 @@ func TestMapPageAndAsk(t *testing.T) {
 	defer page.Body.Close()
 	raw, _ := io.ReadAll(page.Body)
 	text := string(raw)
-	for _, want := range []string{"Workspace map", "This project", "Changes in this workspace", "internal/server/search.go", "package server", `id="map-ask-run"`, "cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js", "cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js"} {
+	for _, want := range []string{"Workspace map", "This project", "Changes in this workspace", "internal/server/search.go", "package server", `id="map-ask-run"`, `src="/marked.min.js"`, `src="/purify.min.js"`} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("map page missing %q", want)
 		}

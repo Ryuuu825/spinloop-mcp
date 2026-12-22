@@ -12,7 +12,7 @@ const promptPanelHTML = `<aside class="prompt-panel">
       <div class="prompt-actions">
         <span id="prompt-status" class="muted"></span>
         <button type="button" id="prompt-copy" class="secondary outline">Copy</button>
-        <button type="button" id="prompt-save" class="secondary outline">Save</button>
+        <button type="button" id="prompt-bad" class="secondary outline">Bad</button>
         <button type="button" id="prompt-revise">Revise</button>
       </div>
     </aside>`
@@ -43,6 +43,16 @@ const promptPanelScript = `<script>
         article: article ? article.innerText.trim() : "",
         article_id: articleID()
       };
+    }
+    function badRevisePrompt() {
+      const box = document.getElementById("next-prompt");
+      const current = box ? box.value : "";
+      const lastYou = document.querySelector("#prompt-chat .prompt-turn:last-of-type .prompt-msg.you p");
+      const lastModel = document.querySelector("#prompt-chat .prompt-turn:last-of-type .prompt-msg.model p");
+      if (lastYou && lastModel && current.trim() === (lastModel.textContent || "").trim()) {
+        return lastYou.textContent || current;
+      }
+      return current;
     }
     function renderPromptChat(chat) {
       const mount = document.getElementById("prompt-chat");
@@ -93,32 +103,42 @@ const promptPanelScript = `<script>
         setPromptStatus("Could not save");
       }
     }
-    async function reviseNextPrompt() {
+    async function reviseNextPrompt(bad) {
       const box = document.getElementById("next-prompt");
-      const button = document.getElementById("prompt-revise");
+      const reviseButton = document.getElementById("prompt-revise");
+      const badButton = document.getElementById("prompt-bad");
       if (!box) return;
-      const original = box.value;
-      setPromptStatus("Revising…");
-      if (button) button.disabled = true;
+      const original = bad ? badRevisePrompt() : box.value;
+      setPromptStatus(bad ? "Revising without article…" : "Revising…");
+      if (reviseButton) reviseButton.disabled = true;
+      if (badButton) badButton.disabled = true;
       try {
         const ctx = articleContext();
         const res = await fetch(nextPromptURL() + "/revise", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt: original, title: ctx.title, article: ctx.article, article_id: ctx.article_id })
+          body: JSON.stringify({
+            prompt: original,
+            title: bad ? "" : ctx.title,
+            article: bad ? "" : ctx.article,
+            article_id: ctx.article_id,
+            bad: !!bad
+          })
         });
         if (!res.ok) {
           setPromptStatus("Could not revise");
           return;
         }
         const data = await res.json();
-        renderPromptChat(data.chat || [{ original: data.original || original, revised: data.revised || data.prompt || "" }]);
-        box.value = "";
+        const revised = data.revised || data.prompt || original;
+        renderPromptChat(data.chat || [{ original: data.original || original, revised: revised }]);
+        box.value = revised;
         setPromptStatus("Revised");
       } catch (_) {
         setPromptStatus("Could not revise");
       } finally {
-        if (button) button.disabled = false;
+        if (reviseButton) reviseButton.disabled = false;
+        if (badButton) badButton.disabled = false;
       }
     }
     async function copyNextPrompt() {
@@ -134,12 +154,12 @@ const promptPanelScript = `<script>
       }
     }
     const promptBox = document.getElementById("next-prompt");
-    const promptSave = document.getElementById("prompt-save");
     const promptCopy = document.getElementById("prompt-copy");
+    const promptBad = document.getElementById("prompt-bad");
     const promptRevise = document.getElementById("prompt-revise");
-    if (promptSave) promptSave.addEventListener("click", saveNextPrompt);
     if (promptCopy) promptCopy.addEventListener("click", copyNextPrompt);
-    if (promptRevise) promptRevise.addEventListener("click", reviseNextPrompt);
+    if (promptBad) promptBad.addEventListener("click", function () { reviseNextPrompt(true); });
+    if (promptRevise) promptRevise.addEventListener("click", function () { reviseNextPrompt(false); });
     if (promptBox) {
       let timer = 0;
       promptBox.addEventListener("input", function () {
