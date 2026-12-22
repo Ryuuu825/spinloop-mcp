@@ -1,5 +1,9 @@
 # spinloop-mcp
 
+<p align="center">
+  <img src="docs/logo.svg" alt="Spinloop" width="248" height="64">
+</p>
+
 1.1.0. MIT. Notes are in `CHANGELOG.md`. Tag: `v1.1.0`.
 
 ## For humans
