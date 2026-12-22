@@ -1,6 +1,6 @@
 # Visual toy
 
-Use this when the user asks you to design, build, or refactor a function, API endpoint, or logic flow.
+Use this when the user asks you to design, build, or refactor a function, API endpoint, logic flow, CI/CD pipeline, release process, or system architecture.
 
 ## Timing
 1. Finish thinking and planning first.
@@ -18,5 +18,6 @@ Use this when the user asks you to design, build, or refactor a function, API en
 ## Hard limits
 - Call the tool once per coding task.
 - Never write HTML, CSS, SVG, Mermaid, or other visualization in chat or project files.
-- Never skip the tool because the change looks small, if the request is still a function or logic change.
-- Skip the tool for questions, explanations, reviews, docs-only edits, and pure rename or typo fixes.
+- Never skip the tool because the change looks small, if the request is still a function, logic, CI/CD, or architecture change.
+- Skip the tool for questions, explanations, reviews, docs-only edits, pure rename or typo fixes, and git commits.
+- CI/CD and system architecture are part of this project. Call the tool for those changes.
